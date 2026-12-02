@@ -6,6 +6,10 @@
 //  Include it after D2Client.h.
 #pragma once
 
+#ifdef D2_ARMORY
+#include "armory.h"
+#endif
+
 using SCmdFn = decltype(D2SCmdStrc::pfProcessCmd);
 using SCmdUnitFn = decltype(D2SCmdStrc::pfProcessUnit);
 
@@ -43,7 +47,12 @@ inline D2SCmdStrc gSCmdTable[174] =
     /* 0x10 */ { (SCmdFn)GAME_NullFunc, 16,
                    (SCmdUnitFn)SCMD_HandleSrv10_ActionOnTargetFromPos },
     /* 0x11 */ { (SCmdFn)SCMD_HandleSrv11_AddOverlay, 8, NULL },
+#ifdef D2_ARMORY
+    //  Declared but never sent by the original server; D2MOO's armory sends it (armory.h).
+    /* 0x12 */ { (SCmdFn)ARMORY_HandleSrv12, 26, NULL },
+#else
     /* 0x12 */ { (SCmdFn)GAME_NullFunc, 26, NULL },
+#endif
     /* 0x13 */ { (SCmdFn)GAME_NullFunc, 14, NULL },
     /* 0x14 */ { (SCmdFn)GAME_NullFunc, 18, NULL },
     /* 0x15 */ { (SCmdFn)SCMD_HandleSrv15_ReassignPlayer, 11, NULL },

@@ -278,6 +278,12 @@ static void ARMORY_SendDollCommand(D2ArmoryCommand nCommand, int32_t nSlot, int3
     tPacket.nCommand = nCommand;
     tPacket.nSlot = (uint8_t)nSlot;
     tPacket.szName[0] = (char)nLoc;
+    //  MSG_SendPacketToServer drops a packet equal to the last one within 200 ms; a second Put or Take of the same location (an
+    //  item swapped in, then the next one) must still go.
+    static uint8_t nCounter = 0;
+    if (++nCounter == 0)
+        nCounter = 1;
+    tPacket.szName[1] = (char)nCounter;
     MSG_SendPacketToServer((uint8_t *)&tPacket, sizeof(tPacket));
 }
 
@@ -455,6 +461,11 @@ static void ARMORY_ReportResult()
     case ARMORY_RESULT_WRONG_LOCATION: snprintf(szText, sizeof(szText), "Armory: that item does not go there."); break;
     case ARMORY_RESULT_NO_ACTIVE_SLOT: snprintf(szText, sizeof(szText), "Armory: no loadout is active to keep what you wear. Save it first."); break;
     case ARMORY_RESULT_UNAVAILABLE:    snprintf(szText, sizeof(szText), "Armory: unavailable for this character."); break;
+    case ARMORY_RESULT_DAMAGED_ITEM:   snprintf(szText, sizeof(szText), "Armory: the item held there is damaged. Clear the loadout to set it aside."); break;
+    case ARMORY_RESULT_CLEARED_DAMAGED:
+        snprintf(szText, sizeof(szText), "Armory: loadout %d cleared. Damaged items were set aside in the save.", gArmoryLastResult.nSlot + 1);
+        nColor = UI_COLOR_ORANGE;
+        break;
     default:                           snprintf(szText, sizeof(szText), "Armory: the server refused (%d).", gArmoryLastResult.nResult); break;
     }
 
@@ -525,6 +536,11 @@ static int32_t gnArmoryEditSlot = -1;                       // the slot whose na
 static char gszArmoryEditName[ARMORY_NAME_LENGTH] = {};
 static int32_t gnArmoryClearArmedSlot = -1;                 // Clear asks for a second click within ARMORY_CLEAR_CONFIRM_MS
 static uint32_t gdwArmoryClearArmedTick = 0;
+static uint32_t gdwArmoryWornSignature = 0;                 // the worn item ids, to see the equipment change with the panel open
+static int32_t gbArmoryWornSignatureSet = 0;
+static uint32_t gdwArmoryRefreshTick = 0;
+
+constexpr uint32_t ARMORY_REFRESH_MIN_MS = 250;
 
 static void __stdcall ARMORY_OnToggleKey(SMSGHANDLER_PARAMS *pMsg);
 static void __stdcall ARMORY_OnLButtonDown(SMSGHANDLER_PARAMS *pMsg);
@@ -1013,6 +1029,7 @@ static void ARMORY_OpenPanel(int32_t bAtObject)
 
     gbArmoryPanelOpen = 1;
     gnArmoryClearArmedSlot = -1;
+    gbArmoryWornSignatureSet = 0;
     gwszArmoryReport[0] = Unicode(0);
     for (int32_t nSlot = 0; nSlot < ARMORY_SLOT_COUNT; ++nSlot)
     {
@@ -1064,6 +1081,11 @@ void __fastcall ARMORY_GameStarted()
         WNDPROC_RegisterMessageHandlers(D2GFX_WINDOW_GetWindow(), gArmoryToggleHandler, ARRAY_SIZE(gArmoryToggleHandler));
         gbArmoryKeyRegistered = 1;
     }
+}
+
+void __fastcall ARMORY_FreeItemUnits()
+{
+    ARMORY_DestroyAllItems();
 }
 
 void __fastcall ARMORY_GameEnded()
@@ -1351,6 +1373,61 @@ static void ARMORY_DrawTab(int32_t nSlot, int32_t nMouseX, int32_t nMouseY)
     ARMORY_DrawClippedText(wszLine, (tRect.nLeft + tRect.nRight) / 2, tRect.nBottom - 3, nColor, ARMORY_TAB_WIDTH - 4, 1);
 }
 
+//  The ids of what the player and the mercenary wear, hashed. The active loadout's doll shows them, so when they change the server
+//  is asked for what changed.
+static uint32_t ARMORY_GetWornSignature()
+{
+    uint32_t dwHash = 2166136261u;
+    auto Mix = [&dwHash](uint32_t dwValue) {
+        for (int32_t i = 0; i < 4; ++i)
+        {
+            dwHash ^= (dwValue >> (i * 8)) & 0xFF;
+            dwHash *= 16777619u;
+        }
+    };
+
+    D2UnitStrc *pPlayer = CUNIT_GetPlayer();
+    D2UnitStrc *pMerc = NULL;
+    if (pPlayer)
+    {
+        const int32_t nMercGuid = ROSTERPETS_GetAssociatedUnitGUID(pPlayer, 7, 0);
+        if (nMercGuid > 0)
+            pMerc = CUNIT_FindUnitByGuidAndType((uint32_t)nMercGuid, UNIT_MONSTER);
+        Mix((uint32_t)nMercGuid);
+    }
+
+    for (D2UnitStrc *pUnit : { pPlayer, pMerc })
+    {
+        for (int32_t nBodyLoc = BODYLOC_HEAD; nBodyLoc <= BODYLOC_SWLARM; ++nBodyLoc)
+        {
+            D2UnitStrc *pItem = pUnit && pUnit->pInventory ? D2COMMON_INVENTORY_GetItemFromBodyLoc(pUnit->pInventory, (D2C_PlayerBodyLocs)nBodyLoc) : NULL;
+            Mix(pItem ? pItem->dwUnitId : 0);
+        }
+    }
+
+    return dwHash;
+}
+
+static void ARMORY_RefreshOnWornChange()
+{
+    const uint32_t dwSignature = ARMORY_GetWornSignature();
+    if (!gbArmoryWornSignatureSet)
+    {
+        //  The panel just opened and asked for everything already.
+        gdwArmoryWornSignature = dwSignature;
+        gbArmoryWornSignatureSet = 1;
+        return;
+    }
+
+    if (dwSignature == gdwArmoryWornSignature || !gbArmoryStateReceived || GetTickCount() - gdwArmoryRefreshTick < ARMORY_REFRESH_MIN_MS)
+        return;
+
+    gdwArmoryWornSignature = dwSignature;
+    gdwArmoryRefreshTick = GetTickCount();
+    const char szRefresh[2] = { ARMORY_STATE_REFRESH, 0 };
+    ARMORY_SendCommand(ARMORY_CMD_REQUEST_STATE, 0, szRefresh);
+}
+
 void __fastcall ARMORY_Draw()
 {
     if (!gbArmoryPanelOpen)
@@ -1370,6 +1447,8 @@ void __fastcall ARMORY_Draw()
 
     if (gnArmoryClearArmedSlot >= 0 && GetTickCount() - gdwArmoryClearArmedTick >= ARMORY_CLEAR_CONFIRM_MS)
         gnArmoryClearArmedSlot = -1;
+
+    ARMORY_RefreshOnWornChange();
 
     INV_EnsurePanelLayout();
 

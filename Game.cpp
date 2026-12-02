@@ -2310,6 +2310,10 @@ D2C_AppMode __fastcall GAME_AppModeGame()
 
     ENV_UnloadImages();
     PALSHIFT_Shutdown();
+#ifdef D2_ARMORY
+    //  Before the units go: the armory's item units are linked into inventories of their own.
+    ARMORY_FreeItemUnits();
+#endif
     CUNIT_DestroyAllUnits();
 
     if (gpAct)

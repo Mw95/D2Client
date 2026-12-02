@@ -32,6 +32,10 @@ enum D2ArmoryCommand : uint8_t
     ARMORY_CMD_DOLL_TAKE,               // what the doll holds at location szName[0] to the cursor
 };
 
+//  ARMORY_CMD_REQUEST_STATE's szName[0]: we still have the item bitstreams (the worn equipment changed with the panel open), so the
+//  server sends only what changed. The doll commands carry a counter in szName[1], which the server ignores.
+constexpr char ARMORY_STATE_REFRESH = 1;
+
 enum D2ArmoryServerPacketType : uint8_t
 {
     ARMORY_SRV_SLOT_HEADER = 0,
@@ -63,6 +67,8 @@ enum D2ArmoryResult : uint8_t
     ARMORY_RESULT_WRONG_LOCATION,
     ARMORY_RESULT_NO_ACTIVE_SLOT,
     ARMORY_RESULT_UNAVAILABLE,
+    ARMORY_RESULT_DAMAGED_ITEM,         // doll editing: the item held there cannot be built again; Clear sets it aside
+    ARMORY_RESULT_CLEARED_DAMAGED,      // clear: done, and damaged held items were set aside in the save
 };
 
 enum D2ArmoryLocationStatus : uint8_t
@@ -196,6 +202,9 @@ void __fastcall ARMORY_SendCommand(D2ArmoryCommand nCommand, int32_t nSlot, cons
 //  in-game panels; ARMORY_ClosePanel is called by UI_CloseAllPanels.
 void __fastcall ARMORY_GameStarted();
 void __fastcall ARMORY_GameEnded();
+//  Free the armory's item units. Called before CUNIT_DestroyAllUnits when the game closes: freeing an item unlinks it from its
+//  parent's inventory, so the parents must still be there.
+void __fastcall ARMORY_FreeItemUnits();
 void __fastcall ARMORY_Draw();
 int32_t __fastcall ARMORY_IsPanelOpen();
 void __fastcall ARMORY_TogglePanel();

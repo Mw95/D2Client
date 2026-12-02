@@ -2,6 +2,9 @@
 
 #include "DLLmain.h"
 #include "D2Client.h"
+#ifdef D2_ARMORY
+#include "armory.h"
+#endif
 #include "WNDPROC.h"
 #include "WINMAIN.h"
 #include "CoreArchive.h"
@@ -919,6 +922,9 @@ void __fastcall GAME_DrawGameScene(int32_t bNoDefaultCursor)
         VIEWEFFECTS_EnvUpdateViewAndLevelEffects(gpView);
 
     UIPANELS_DrawInGamePanels(gpView);
+#ifdef D2_ARMORY
+    ARMORY_Draw();
+#endif
     D2WIN_10019();
 
     //  Called with 10 in ecx and edx in the original; the callee is empty.

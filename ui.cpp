@@ -2,6 +2,9 @@
 
 #include "DLLmain.h"
 #include "D2Client.h"
+#ifdef D2_ARMORY
+#include "armory.h"
+#endif
 #include "Game.h"
 #include "CoreArchive.h"
 #include "ui.h"
@@ -693,6 +696,9 @@ void __fastcall UI_RegisterPanelHandlers(D2C_UIvars nUiId)
     {
     case UI_GAME:
         WNDPROC_RegisterMessageHandlers(D2GFX_WINDOW_GetWindow(), gGameMessageHandlers, 4);
+#ifdef D2_ARMORY
+        ARMORY_GameStarted();
+#endif
         break;
 
     case UI_INVENTORY:
@@ -867,6 +873,9 @@ void __fastcall UI_UnregisterPanelHandlers(D2C_UIvars nUiId)
     {
     case UI_GAME:
         WNDPROC_UnregisterMessageHandlers(D2GFX_WINDOW_GetWindow(), gGameMessageHandlers, 4);
+#ifdef D2_ARMORY
+        ARMORY_GameEnded();
+#endif
         return;
 
     case UI_INVENTORY:
@@ -1540,6 +1549,14 @@ int32_t __fastcall UI_CloseAllPanels(int32_t bIncludeAutomap, int32_t nToggleArg
     D2C_UIvars i;
 
     bClosedAny = 0;
+#ifdef D2_ARMORY
+    //  The armory panel is not one of the UI_ windows (armory.cpp); it closes with them, and Esc closes it before the menu opens.
+    if (ARMORY_IsPanelOpen())
+    {
+        ARMORY_ClosePanel();
+        bClosedAny = 1;
+    }
+#endif
     for (i = UI_GAME; i < NUM_UI; i = (D2C_UIvars)(i + 1))
     {
         if (gUiWindowStates[i] == 1 && (gbUiWindowCloseable[i] == 1 || (bIncludeAutomap && i == UI_AUTOMAP)))

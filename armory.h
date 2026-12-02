@@ -1,6 +1,6 @@
 //  armory.h -- the client half of the armory: five loadouts per character (equipment of the player and the mercenary, stat and skill
-//  allocation, skill bindings), kept by the server (D2MOO's D2Game, PLAYER/PlrArmory.cpp) in the .d2s. Not part of the original game;
-//  compiled only with D2_ARMORY.
+//  allocation, skill bindings), each with a paper doll that holds its items, kept by the server (D2MOO's D2Game, PLAYER/PlrArmory.cpp,
+//  doc/ArmoryStorage.md) in the .d2s. Not part of the original game; compiled only with D2_ARMORY.
 //  The client asks with packet 0x65 and is answered with packets 0x12. The original D2Net.dll checks every packet's size, so both ids are
 //  ones it already accepts and nothing else sends. The layouts here are the same as D2MOO's PlrArmory.h: change both together.
 //  Include it after D2Client.h.
@@ -13,6 +13,7 @@
 constexpr int32_t ARMORY_SLOT_COUNT = 5;
 constexpr int32_t ARMORY_PLAYER_LOCS = 12;      // BODYLOC_HEAD .. BODYLOC_SWLARM, index = body location - 1
 constexpr int32_t ARMORY_MERC_LOCS = 4;         // BODYLOC_HEAD, BODYLOC_TORSO, BODYLOC_RARM, BODYLOC_LARM
+constexpr int32_t ARMORY_LOC_COUNT = ARMORY_PLAYER_LOCS + ARMORY_MERC_LOCS;    // a doll: the player's, then the mercenary's
 constexpr int32_t ARMORY_STAT_COUNT = 4;        // Strength, Dexterity, Vitality, Energy
 constexpr int32_t ARMORY_SKILL_COUNT = 30;
 constexpr int32_t ARMORY_NAME_LENGTH = 14;      // terminator included
@@ -27,16 +28,23 @@ enum D2ArmoryCommand : uint8_t
     ARMORY_CMD_LOAD,
     ARMORY_CMD_RENAME,
     ARMORY_CMD_CLEAR,
+    ARMORY_CMD_DOLL_PUT,                // the cursor's item into doll location szName[0]
+    ARMORY_CMD_DOLL_TAKE,               // what the doll holds at location szName[0] to the cursor
 };
 
 enum D2ArmoryServerPacketType : uint8_t
 {
     ARMORY_SRV_SLOT_HEADER = 0,
-    ARMORY_SRV_SLOT_ITEMS,
+    ARMORY_SRV_SLOT_LOCS,               // where each location's item is (D2ArmoryPlace)
     ARMORY_SRV_SLOT_SKILLS,
     ARMORY_SRV_RESULT,
-    ARMORY_SRV_OPEN_PANEL,              // the player operated an armory object (operate function 74): open the panel
+    ARMORY_SRV_OPEN_PANEL,              // the player operated an armory object (operate function 74): open the panel, data[0] = 1
+    ARMORY_SRV_ITEM_DATA,               // a part of the bitstream of a location's item
 };
+
+//  SLOT_HEADER's bUsed
+constexpr uint8_t ARMORY_SLOT_USED = 1;
+constexpr uint8_t ARMORY_SLOT_ACTIVE = 2;
 
 enum D2ArmoryResult : uint8_t
 {
@@ -48,6 +56,13 @@ enum D2ArmoryResult : uint8_t
     ARMORY_RESULT_BUSY,
     ARMORY_RESULT_COOLDOWN,
     ARMORY_RESULT_NO_EXPANSION,
+    ARMORY_RESULT_NO_ROOM,
+    ARMORY_RESULT_SLOT_IN_USE,
+    ARMORY_RESULT_NOT_AT_OBJECT,
+    ARMORY_RESULT_ACTIVE_SLOT,
+    ARMORY_RESULT_WRONG_LOCATION,
+    ARMORY_RESULT_NO_ACTIVE_SLOT,
+    ARMORY_RESULT_UNAVAILABLE,
 };
 
 enum D2ArmoryLocationStatus : uint8_t
@@ -57,12 +72,27 @@ enum D2ArmoryLocationStatus : uint8_t
     ARMORY_LOC_REQUIREMENTS,
     ARMORY_LOC_NO_ROOM,
     ARMORY_LOC_NO_MERC,
+    ARMORY_LOC_KEPT,                    // it cannot be worn there: the loadout's doll keeps it
 };
 
-constexpr int32_t ARMORY_ITEMS_PER_PACKET = 11;
+//  Where the item of a doll location is: the low nibble; the high nibble is the loadout for ARMORY_PLACE_OTHER_DOLL.
+enum D2ArmoryPlace : uint8_t
+{
+    ARMORY_PLACE_EMPTY = 0,
+    ARMORY_PLACE_HELD,                  // in this loadout's doll
+    ARMORY_PLACE_WORN,
+    ARMORY_PLACE_MERC_WORN,
+    ARMORY_PLACE_OTHER_DOLL,
+    ARMORY_PLACE_STORED,                // stash, cube or inventory
+    ARMORY_PLACE_MISSING,
+    ARMORY_PLACE_MERC_NOT_SAVED,
+};
+
 constexpr int32_t ARMORY_SKILLS_PER_PACKET = 15;
-constexpr uint16_t ARMORY_NO_ITEM = 0xFFFF;
-constexpr uint16_t ARMORY_MERC_ITEM_NOT_SAVED = 0xFFFE;
+//  The .d2s version the item bitstreams of ITEM_DATA decode with: the server's armory saves are 97, items as in 96.
+constexpr uint32_t ARMORY_D2S_BASE_VERSION = 96;
+constexpr int32_t ARMORY_ITEM_BYTES_PER_PACKET = 18;
+constexpr int32_t ARMORY_ITEM_MAX_BYTES = 1024;
 
 #pragma pack(push, 1)
 
@@ -90,9 +120,16 @@ struct D2ArmoryPacketSrv12
 
         struct
         {
-            uint8_t nPart;                      // the player's 12 locations, then the mercenary's 4
-            uint16_t nItemClassIds[ARMORY_ITEMS_PER_PACKET];
-        } tItems;
+            uint8_t nPlaces[ARMORY_LOC_COUNT];  // D2ArmoryPlace, loadout in the high nibble
+        } tLocs;
+
+        struct
+        {
+            uint8_t nLoc;
+            uint16_t nOffset;
+            uint16_t nTotal;                    // 0: the location shows no item
+            uint8_t nBytes[ARMORY_ITEM_BYTES_PER_PACKET];
+        } tItemData;
 
         struct
         {
@@ -123,9 +160,10 @@ static_assert(sizeof(D2ArmoryPacketSrv12) == 26, "D2Net's size for server packet
 struct D2ArmoryClientSlotStrc
 {
     uint8_t bUsed;
+    uint8_t bActive;                            // follows what is worn
     char szName[ARMORY_NAME_LENGTH];
     uint16_t nStatPoints[ARMORY_STAT_COUNT];
-    uint16_t nItemClassIds[ARMORY_PLAYER_LOCS + ARMORY_MERC_LOCS];  // ARMORY_NO_ITEM, ARMORY_MERC_ITEM_NOT_SAVED or an item class id
+    uint8_t nPlaces[ARMORY_LOC_COUNT];          // D2ArmoryPlace, loadout in the high nibble
     uint8_t nSkillPoints[ARMORY_SKILL_COUNT];
 };
 
@@ -146,6 +184,8 @@ struct D2ArmoryClientResultStrc
 inline D2ArmoryClientSlotStrc gaArmorySlots[ARMORY_SLOT_COUNT] = {};
 inline D2ArmoryClientResultStrc gArmoryLastResult = {};
 inline int32_t gbArmoryStateReceived = 0;
+//  Opened at an armory object (the server's OPEN_PANEL): the dolls can be edited. The server checks the distance itself.
+inline int32_t gbArmoryAtObject = 0;
 
 //  armory.cpp
 void __fastcall ARMORY_HandleSrv12(uint8_t *pPacket);

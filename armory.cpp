@@ -248,6 +248,8 @@ void __fastcall ARMORY_ResetClientState()
 {
     ARMORY_DestroyAllItems();
     memset(gaArmorySlots, 0, sizeof(gaArmorySlots));
+    for (D2ArmoryClientSlotStrc &tSlot : gaArmorySlots)
+        tSlot.nLinkedMercSlot = -1;
     memset(&gArmoryLastResult, 0, sizeof(gArmoryLastResult));
     gbArmoryStateReceived = 0;
     gbArmoryAtObject = 0;
@@ -317,10 +319,23 @@ void __fastcall ARMORY_HandleSrv12(uint8_t *pPacket)
     case ARMORY_SRV_SLOT_HEADER:
         pSlot->bUsed = (pArmory->tHeader.bUsed & ARMORY_SLOT_USED) != 0;
         pSlot->bActive = (pArmory->tHeader.bUsed & ARMORY_SLOT_ACTIVE) != 0;
+        pSlot->nLinkedMercSlot = (int8_t)((pArmory->tHeader.bUsed >> 4) - 1);
+        if (pSlot->nLinkedMercSlot >= ARMORY_SLOT_COUNT)
+            pSlot->nLinkedMercSlot = -1;
         memcpy(pSlot->szName, pArmory->tHeader.szName, ARMORY_NAME_LENGTH);
         pSlot->szName[ARMORY_NAME_LENGTH - 1] = '\0';
         memcpy(pSlot->nStatPoints, pArmory->tHeader.nStatPoints, sizeof(pSlot->nStatPoints));
+        //  A page with neither loadout used gets no SLOT_LOCS: its locations are empty.
+        memset(pSlot->nPlaces, 0, sizeof(pSlot->nPlaces));
         gbArmoryStateReceived = 1;
+        break;
+
+    case ARMORY_SRV_MERC_HEADER:
+        pSlot->bMercUsed = (pArmory->tMercHeader.bUsed & ARMORY_SLOT_USED) != 0;
+        pSlot->bMercActive = (pArmory->tMercHeader.bUsed & ARMORY_SLOT_ACTIVE) != 0;
+        memcpy(pSlot->szMercName, pArmory->tMercHeader.szName, ARMORY_NAME_LENGTH);
+        pSlot->szMercName[ARMORY_NAME_LENGTH - 1] = '\0';
+        pSlot->nMercClass = pArmory->tMercHeader.nMercClass;
         break;
 
     case ARMORY_SRV_SLOT_LOCS:
@@ -366,13 +381,36 @@ static void ARMORY_HandleResult(const D2ArmoryPacketSrv12 *pPacket)
 static Unicode gwszArmoryReport[256];
 static int32_t gnArmoryReportColor = UI_COLOR_WHITE;
 
+//  The name of a loadout; nSlot with ARMORY_MERC_SLOT_FLAG for a mercenary loadout.
 static const char *ARMORY_GetSlotName(int32_t nSlot, char *szBuffer, size_t nSize)
 {
-    if (nSlot >= 0 && nSlot < ARMORY_SLOT_COUNT && gaArmorySlots[nSlot].bUsed && gaArmorySlots[nSlot].szName[0])
-        return gaArmorySlots[nSlot].szName;
+    const int32_t bMerc = (nSlot & ARMORY_MERC_SLOT_FLAG) != 0;
+    nSlot &= ~ARMORY_MERC_SLOT_FLAG;
+    if (nSlot >= 0 && nSlot < ARMORY_SLOT_COUNT)
+    {
+        const D2ArmoryClientSlotStrc *pSlot = &gaArmorySlots[nSlot];
+        if (bMerc && pSlot->bMercUsed && pSlot->szMercName[0])
+            return pSlot->szMercName;
+        if (!bMerc && pSlot->bUsed && pSlot->szName[0])
+            return pSlot->szName;
+    }
 
-    snprintf(szBuffer, nSize, "Loadout %d", nSlot + 1);
+    snprintf(szBuffer, nSize, bMerc ? "Mercenary %d" : "Loadout %d", nSlot + 1);
     return szBuffer;
+}
+
+//  The mercenary type of a monster class (D2MOO's MonsterIds.h).
+static const char *ARMORY_GetMercTypeName(int32_t nMercClass)
+{
+    switch (nMercClass)
+    {
+    case 271: return "Rogue";               // MONSTER_ROGUEHIRE
+    case 338: return "Desert Mercenary";    // MONSTER_ACT2HIRE
+    case 359: return "Iron Wolf";           // MONSTER_ACT3HIRE
+    case 560:                               // MONSTER_ACT5HIRE1
+    case 561: return "Barbarian";           // MONSTER_ACT5HIRE2
+    default:  return "Mercenary";
+    }
 }
 
 //  Count the locations of the last load report that ended with nStatus.
@@ -400,7 +438,11 @@ static void ARMORY_ReportResult()
     const char *szName = ARMORY_GetSlotName(gArmoryLastResult.nSlot, szSlotName, sizeof(szSlotName));
     char szText[256] = {};
     int32_t nColor = UI_COLOR_RED;
-    const int32_t bDollEdit = gArmoryLastResult.nCommand == ARMORY_CMD_DOLL_PUT || gArmoryLastResult.nCommand == ARMORY_CMD_DOLL_TAKE;
+    const int32_t bDollEdit = gArmoryLastResult.nCommand == ARMORY_CMD_DOLL_PUT || gArmoryLastResult.nCommand == ARMORY_CMD_DOLL_TAKE
+                           || gArmoryLastResult.nCommand == ARMORY_CMD_LINK;
+    //  The doll commands name the page, not the kind: their reports name no loadout.
+    const char *szKind = (gArmoryLastResult.nSlot & ARMORY_MERC_SLOT_FLAG) ? "mercenary loadout" : "loadout";
+    const int32_t nSlotNumber = (gArmoryLastResult.nSlot & ~ARMORY_MERC_SLOT_FLAG) + 1;
 
     switch (gArmoryLastResult.nResult)
     {
@@ -411,9 +453,20 @@ static void ARMORY_ReportResult()
         case ARMORY_CMD_SAVE:      snprintf(szText, sizeof(szText), "Armory: saved '%s'.", szName); break;
         case ARMORY_CMD_LOAD:      snprintf(szText, sizeof(szText), "Armory: loaded '%s'.", szName); break;
         case ARMORY_CMD_RENAME:    snprintf(szText, sizeof(szText), "Armory: renamed to '%s'.", szName); break;
-        case ARMORY_CMD_CLEAR:     snprintf(szText, sizeof(szText), "Armory: cleared loadout %d.", gArmoryLastResult.nSlot + 1); break;
-        case ARMORY_CMD_DOLL_PUT:  snprintf(szText, sizeof(szText), "Armory: '%s' keeps the item.", szName); break;
-        case ARMORY_CMD_DOLL_TAKE: snprintf(szText, sizeof(szText), "Armory: taken from '%s'.", szName); break;
+        case ARMORY_CMD_CLEAR:     snprintf(szText, sizeof(szText), "Armory: cleared %s %d.", szKind, nSlotNumber); break;
+        case ARMORY_CMD_DOLL_PUT:  snprintf(szText, sizeof(szText), "Armory: the doll keeps the item."); break;
+        case ARMORY_CMD_DOLL_TAKE: snprintf(szText, sizeof(szText), "Armory: taken from the doll."); break;
+        case ARMORY_CMD_LINK:
+        {
+            const int32_t nMercSlot = gaArmorySlots[gArmoryLastResult.nSlot % ARMORY_SLOT_COUNT].nLinkedMercSlot;
+            char szMercBuffer[ARMORY_NAME_LENGTH + 16];
+            if (nMercSlot >= 0)
+                snprintf(szText, sizeof(szText), "Armory: '%s' loads '%s' with it.", szName,
+                         ARMORY_GetSlotName(nMercSlot | ARMORY_MERC_SLOT_FLAG, szMercBuffer, sizeof(szMercBuffer)));
+            else
+                snprintf(szText, sizeof(szText), "Armory: '%s' leaves the mercenary alone.", szName);
+            break;
+        }
         default: return;
         }
         break;
@@ -426,7 +479,6 @@ static void ARMORY_ReportResult()
         const int32_t nMissing = ARMORY_CountLocations(ARMORY_LOC_MISSING);
         const int32_t nRequirements = ARMORY_CountLocations(ARMORY_LOC_REQUIREMENTS);
         const int32_t nNoRoom = ARMORY_CountLocations(ARMORY_LOC_NO_ROOM);
-        const int32_t nNoMerc = ARMORY_CountLocations(ARMORY_LOC_NO_MERC);
         const int32_t nKept = ARMORY_CountLocations(ARMORY_LOC_KEPT);
         auto Append = [&](int32_t nCount, const char *szWhat)
         {
@@ -439,8 +491,19 @@ static void ARMORY_ReportResult()
         Append(nMissing, nMissing == 1 ? "item is gone" : "items are gone");
         Append(nRequirements, nRequirements == 1 ? "item is worn but inactive (requirements)" : "items are worn but inactive (requirements)");
         Append(nNoRoom, nNoRoom == 1 ? "item found no room" : "items found no room");
-        Append(nNoMerc, "mercenary items wait in the doll for a mercenary");
         Append(nKept, nKept == 1 ? "item stays in the doll" : "items stay in the doll");
+        //  The linked mercenary loadout was left out as a whole: its four locations say why.
+        auto AppendReason = [&](uint8_t nStatus, const char *szWhat)
+        {
+            if (ARMORY_CountLocations(nStatus) > 0 && nLength >= 0 && nLength < (int32_t)sizeof(szText))
+            {
+                nLength += snprintf(szText + nLength, sizeof(szText) - nLength, "%s %s", szSeparator, szWhat);
+                szSeparator = ",";
+            }
+        };
+        AppendReason(ARMORY_LOC_NO_MERC, "the mercenary was left alone (none alive)");
+        AppendReason(ARMORY_LOC_WRONG_MERC, "the mercenary was left alone (another type)");
+        AppendReason(ARMORY_LOC_NO_ACTIVE, "the mercenary was left alone (save its gear into a mercenary loadout first)");
         Append(gArmoryLastResult.nUnspentStatPoints, "stat points are left to spend");
         Append(gArmoryLastResult.nUnspentSkillPoints, "skill points are left to spend");
         if (nLength >= 0 && nLength < (int32_t)sizeof(szText) - 1)
@@ -449,7 +512,7 @@ static void ARMORY_ReportResult()
     }
 
     case ARMORY_RESULT_BAD_SLOT:       snprintf(szText, sizeof(szText), "Armory: there is no such loadout."); break;
-    case ARMORY_RESULT_EMPTY_SLOT:     snprintf(szText, sizeof(szText), "Armory: loadout %d is empty.", gArmoryLastResult.nSlot + 1); break;
+    case ARMORY_RESULT_EMPTY_SLOT:     snprintf(szText, sizeof(szText), "Armory: that loadout is empty."); break;
     case ARMORY_RESULT_NOT_IN_TOWN:    snprintf(szText, sizeof(szText), "Armory: loadouts can only be loaded in town."); break;
     case ARMORY_RESULT_BUSY:           snprintf(szText, sizeof(szText), "Armory: not now (dead, busy, trading, or holding an item)."); break;
     case ARMORY_RESULT_COOLDOWN:       snprintf(szText, sizeof(szText), "Armory: wait a moment before loading again."); break;
@@ -457,15 +520,17 @@ static void ARMORY_ReportResult()
     case ARMORY_RESULT_NO_ROOM:        snprintf(szText, sizeof(szText), "Armory: not enough room in the stash or inventory. Nothing was moved."); break;
     case ARMORY_RESULT_SLOT_IN_USE:    snprintf(szText, sizeof(szText), "Armory: '%s' is in use. Clear it, or save into an empty or the active loadout.", szName); break;
     case ARMORY_RESULT_NOT_AT_OBJECT:  snprintf(szText, sizeof(szText), "Armory: dolls can only be changed at the armory."); break;
-    case ARMORY_RESULT_ACTIVE_SLOT:    snprintf(szText, sizeof(szText), "Armory: the active loadout follows what you wear."); break;
+    case ARMORY_RESULT_ACTIVE_SLOT:    snprintf(szText, sizeof(szText), "Armory: the active loadout follows what is worn."); break;
     case ARMORY_RESULT_WRONG_LOCATION: snprintf(szText, sizeof(szText), "Armory: that item does not go there."); break;
-    case ARMORY_RESULT_NO_ACTIVE_SLOT: snprintf(szText, sizeof(szText), "Armory: no loadout is active to keep what you wear. Save it first."); break;
+    case ARMORY_RESULT_NO_ACTIVE_SLOT: snprintf(szText, sizeof(szText), "Armory: no loadout is active to keep what is worn. Save it first."); break;
     case ARMORY_RESULT_UNAVAILABLE:    snprintf(szText, sizeof(szText), "Armory: unavailable for this character."); break;
     case ARMORY_RESULT_DAMAGED_ITEM:   snprintf(szText, sizeof(szText), "Armory: the item held there is damaged. Clear the loadout to set it aside."); break;
     case ARMORY_RESULT_CLEARED_DAMAGED:
-        snprintf(szText, sizeof(szText), "Armory: loadout %d cleared. Damaged items were set aside in the save.", gArmoryLastResult.nSlot + 1);
+        snprintf(szText, sizeof(szText), "Armory: %s %d cleared. Damaged items were set aside in the save.", szKind, nSlotNumber);
         nColor = UI_COLOR_ORANGE;
         break;
+    case ARMORY_RESULT_NO_MERC:        snprintf(szText, sizeof(szText), "Armory: that needs a living mercenary."); break;
+    case ARMORY_RESULT_WRONG_MERC:     snprintf(szText, sizeof(szText), "Armory: that mercenary loadout is for another type of mercenary."); break;
     default:                           snprintf(szText, sizeof(szText), "Armory: the server refused (%d).", gArmoryLastResult.nResult); break;
     }
 
@@ -492,10 +557,13 @@ static void ARMORY_ReportResult()
 //  Layout, 320 x 432 like the stash, from the top:
 //      0..256    the doll: the inventory panel's own upper art (frames 4 and 5 of gpImgInvCharPanel) and its equipment rects
 //                (gInvBodyLocRects), moved from the right half to the left; the band above the hands switches the weapon set shown
-//      258..274  the five loadout tabs
-//      278..396  the mercenary's four locations
-//      400..416  Save, Load, Rename, Clear
-//      418..432  the report line
+//      258..274  the five player loadout tabs
+//      276..392  the five mercenary loadout tabs, one above the other, and the mercenary loadout's four locations beside them
+//      394..410  Save, Load, Rename, Clear for the focused loadout (the kind whose tab or doll was clicked last); Link
+//      412..432  the report line
+//
+//  The player loadout and the mercenary loadout shown are chosen apart, with their own tabs. Link makes the shown player loadout load the
+//  shown mercenary loadout with it, or no longer.
 
 enum D2ArmoryButton : int32_t
 {
@@ -503,10 +571,11 @@ enum D2ArmoryButton : int32_t
     ARMORY_BUTTON_LOAD,
     ARMORY_BUTTON_RENAME,
     ARMORY_BUTTON_CLEAR,
+    ARMORY_BUTTON_LINK,
     ARMORY_BUTTON_COUNT,
 };
 
-static const char *const gaszArmoryButtonText[ARMORY_BUTTON_COUNT] = { "Save", "Load", "Rename", "Clear" };
+static const char *const gaszArmoryButtonText[ARMORY_BUTTON_COUNT] = { "Save", "Load", "Rename", "Clear", "Link" };
 
 constexpr int32_t ARMORY_PANEL_WIDTH = 320;
 constexpr int32_t ARMORY_PANEL_HEIGHT = 432;
@@ -515,14 +584,18 @@ constexpr int32_t ARMORY_TABS_TOP = 258;
 constexpr int32_t ARMORY_TAB_WIDTH = 58;
 constexpr int32_t ARMORY_TAB_HEIGHT = 16;
 constexpr int32_t ARMORY_TAB_GAP = 4;
-constexpr int32_t ARMORY_MERC_TOP = 278;
-constexpr int32_t ARMORY_MERC_BOTTOM = 396;
-constexpr int32_t ARMORY_MERC_LEFT = 52;
+constexpr int32_t ARMORY_MERC_TOP = 276;
+constexpr int32_t ARMORY_MERC_BOTTOM = 392;
+constexpr int32_t ARMORY_MERC_LEFT = 58;
 constexpr int32_t ARMORY_MERC_GAP = 6;
-constexpr int32_t ARMORY_BUTTONS_TOP = 400;
-constexpr int32_t ARMORY_BUTTON_WIDTH = 70;
+constexpr int32_t ARMORY_MERC_TAB_LEFT = 8;
+constexpr int32_t ARMORY_MERC_TAB_WIDTH = 44;
+constexpr int32_t ARMORY_MERC_TAB_HEIGHT = 20;
+constexpr int32_t ARMORY_MERC_TAB_GAP = 4;
+constexpr int32_t ARMORY_BUTTONS_TOP = 394;
+constexpr int32_t ARMORY_BUTTON_WIDTH = 56;
 constexpr int32_t ARMORY_BUTTON_HEIGHT = 16;
-constexpr int32_t ARMORY_BUTTON_GAP = 6;
+constexpr int32_t ARMORY_BUTTON_GAP = 5;
 constexpr int32_t ARMORY_REPORT_BASELINE = 429;
 constexpr int32_t ARMORY_TEXT_MARGIN = 8;
 constexpr int32_t ARMORY_SWAP_TAB_BAND = 24;            // the band above a hand's rect that switches the weapon set, as the inventory's
@@ -530,11 +603,13 @@ constexpr uint32_t ARMORY_CLEAR_CONFIRM_MS = 3000;
 
 static int32_t gbArmoryPanelOpen = 0;
 static int32_t gbArmoryKeyRegistered = 0;
-static int32_t gnArmorySelectedSlot = 0;                    // the loadout whose doll is shown
+static int32_t gnArmorySelectedSlot = 0;                    // the player loadout whose doll is shown
+static int32_t gnArmorySelectedMercSlot = 0;                // the mercenary loadout whose doll is shown
+static int32_t gbArmoryMercFocus = 0;                       // Save, Load, Rename and Clear are for the mercenary loadout shown
 static int32_t gbArmoryShowSwap = 0;                        // the hands show the switch weapons
-static int32_t gnArmoryEditSlot = -1;                       // the slot whose name is being typed, -1: none
+static int32_t gnArmoryEditSlot = -1;                       // the loadout whose name is being typed (ARMORY_MERC_SLOT_FLAG), -1: none
 static char gszArmoryEditName[ARMORY_NAME_LENGTH] = {};
-static int32_t gnArmoryClearArmedSlot = -1;                 // Clear asks for a second click within ARMORY_CLEAR_CONFIRM_MS
+static int32_t gnArmoryClearArmedSlot = -1;                 // Clear asks for a second click within ARMORY_CLEAR_CONFIRM_MS (as gnArmoryEditSlot)
 static uint32_t gdwArmoryClearArmedTick = 0;
 static uint32_t gdwArmoryWornSignature = 0;                 // the worn item ids, to see the equipment change with the panel open
 static int32_t gbArmoryWornSignatureSet = 0;
@@ -711,6 +786,18 @@ static D2ArmoryRectStrc ARMORY_GetTabRect(int32_t nSlot)
     return tRect;
 }
 
+static D2ArmoryRectStrc ARMORY_GetMercTabRect(int32_t nSlot)
+{
+    int32_t nLeft, nTop;
+    ARMORY_GetPanelOrigin(&nLeft, &nTop);
+    D2ArmoryRectStrc tRect;
+    tRect.nLeft = nLeft + ARMORY_MERC_TAB_LEFT;
+    tRect.nTop = nTop + ARMORY_MERC_TOP + nSlot * (ARMORY_MERC_TAB_HEIGHT + ARMORY_MERC_TAB_GAP);
+    tRect.nRight = tRect.nLeft + ARMORY_MERC_TAB_WIDTH;
+    tRect.nBottom = tRect.nTop + ARMORY_MERC_TAB_HEIGHT;
+    return tRect;
+}
+
 static D2ArmoryRectStrc ARMORY_GetButtonRect(int32_t nButton)
 {
     int32_t nLeft, nTop;
@@ -724,29 +811,62 @@ static D2ArmoryRectStrc ARMORY_GetButtonRect(int32_t nButton)
     return tRect;
 }
 
-//  Whether a button does something for the shown loadout.
+//  The page a location is shown from: the shown player loadout's, or the shown mercenary loadout's.
+static int32_t ARMORY_GetPage(int32_t nLoc)
+{
+    return ARMORY_IsMercLoc(nLoc) ? gnArmorySelectedMercSlot : gnArmorySelectedSlot;
+}
+
+//  The focused loadout, for the buttons: its slot, with ARMORY_MERC_SLOT_FLAG for a mercenary loadout.
+static int32_t ARMORY_GetFocusSlot()
+{
+    return gbArmoryMercFocus ? (gnArmorySelectedMercSlot | ARMORY_MERC_SLOT_FLAG) : gnArmorySelectedSlot;
+}
+
+static int32_t ARMORY_IsSlotUsed(int32_t nSlot)
+{
+    const D2ArmoryClientSlotStrc *pSlot = &gaArmorySlots[nSlot & ~ARMORY_MERC_SLOT_FLAG];
+    return (nSlot & ARMORY_MERC_SLOT_FLAG) ? pSlot->bMercUsed : pSlot->bUsed;
+}
+
+static int32_t ARMORY_IsSlotActive(int32_t nSlot)
+{
+    const D2ArmoryClientSlotStrc *pSlot = &gaArmorySlots[nSlot & ~ARMORY_MERC_SLOT_FLAG];
+    return (nSlot & ARMORY_MERC_SLOT_FLAG) ? pSlot->bMercActive : pSlot->bActive;
+}
+
+//  Whether the shown player loadout loads the shown mercenary loadout with it.
+static int32_t ARMORY_IsShownPairLinked()
+{
+    return gaArmorySlots[gnArmorySelectedSlot].nLinkedMercSlot == gnArmorySelectedMercSlot;
+}
+
+//  Whether a button does something for the focused loadout (Link: for the shown pair).
 static int32_t ARMORY_IsButtonEnabled(int32_t nButton)
 {
-    const D2ArmoryClientSlotStrc *pSlot = &gaArmorySlots[gnArmorySelectedSlot];
+    const int32_t nSlot = ARMORY_GetFocusSlot();
     switch (nButton)
     {
-    case ARMORY_BUTTON_SAVE:   return !pSlot->bUsed || pSlot->bActive;     // the server refuses a loadout in use
-    case ARMORY_BUTTON_LOAD:   return pSlot->bUsed;
+    case ARMORY_BUTTON_SAVE:   return !ARMORY_IsSlotUsed(nSlot) || ARMORY_IsSlotActive(nSlot);     // the server refuses a loadout in use
+    case ARMORY_BUTTON_LOAD:   return ARMORY_IsSlotUsed(nSlot);
     case ARMORY_BUTTON_RENAME: return 1;
-    case ARMORY_BUTTON_CLEAR:  return pSlot->bUsed;
+    case ARMORY_BUTTON_CLEAR:  return ARMORY_IsSlotUsed(nSlot);
+    case ARMORY_BUTTON_LINK:
+        return gaArmorySlots[gnArmorySelectedSlot].bUsed && (ARMORY_IsShownPairLinked() || gaArmorySlots[gnArmorySelectedMercSlot].bMercUsed);
     default:                   return 0;
     }
 }
 
-//  Whether the shown doll can be changed by hand: at the object, and not the active loadout, which follows what is worn.
-static int32_t ARMORY_CanEditDoll()
+//  Whether a location of the shown dolls can be changed by hand: at the object, and not in an active loadout, which follows what is worn.
+static int32_t ARMORY_CanEditDoll(int32_t nLoc)
 {
-    return gbArmoryAtObject && !gaArmorySlots[gnArmorySelectedSlot].bActive;
+    const int32_t nPage = ARMORY_GetPage(nLoc);
+    return gbArmoryAtObject && !(ARMORY_IsMercLoc(nLoc) ? gaArmorySlots[nPage].bMercActive : gaArmorySlots[nPage].bActive);
 }
 
 static uint8_t ARMORY_GetPlace(int32_t nLoc)
 {
-    return gaArmorySlots[gnArmorySelectedSlot].nPlaces[nLoc] & 0x0F;
+    return gaArmorySlots[ARMORY_GetPage(nLoc)].nPlaces[nLoc] & 0x0F;
 }
 
 //  Whether the game has a text field open that a 'K' belongs to.
@@ -794,13 +914,13 @@ static void ARMORY_EndEdit(int32_t bCommit)
     if (bCommit && gszArmoryEditName[0])
     {
         //  A name typed for an empty slot saves the current loadout under it; otherwise it renames.
-        ARMORY_SendCommand(gaArmorySlots[nSlot].bUsed ? ARMORY_CMD_RENAME : ARMORY_CMD_SAVE, nSlot, gszArmoryEditName);
+        ARMORY_SendCommand(ARMORY_IsSlotUsed(nSlot) ? ARMORY_CMD_RENAME : ARMORY_CMD_SAVE, nSlot, gszArmoryEditName);
     }
 }
 
 static void ARMORY_OnButton(int32_t nButton)
 {
-    const int32_t nSlot = gnArmorySelectedSlot;
+    const int32_t nSlot = ARMORY_GetFocusSlot();
     char szDefault[ARMORY_NAME_LENGTH + 16];
 
     if (nButton != ARMORY_BUTTON_CLEAR)
@@ -810,6 +930,8 @@ static void ARMORY_OnButton(int32_t nButton)
     {
         if (nButton == ARMORY_BUTTON_SAVE)
             ARMORY_SetReport("Armory: this loadout is in use. Clear it, or save into an empty or the active loadout.", UI_COLOR_RED);
+        else if (nButton == ARMORY_BUTTON_LINK)
+            ARMORY_SetReport("Armory: Link needs a saved loadout and a saved mercenary loadout shown.", UI_COLOR_RED);
         return;
     }
 
@@ -827,6 +949,14 @@ static void ARMORY_OnButton(int32_t nButton)
     case ARMORY_BUTTON_RENAME:
         ARMORY_BeginEdit(nSlot);
         break;
+
+    case ARMORY_BUTTON_LINK:
+    {
+        //  Toggles the link of the shown pair; szName[0] is the mercenary loadout + 1, 0 for none.
+        const char szLink[2] = { (char)(ARMORY_IsShownPairLinked() ? 0 : gnArmorySelectedMercSlot + 1), 0 };
+        ARMORY_SendCommand(ARMORY_CMD_LINK, gnArmorySelectedSlot, szLink);
+        break;
+    }
 
     case ARMORY_BUTTON_CLEAR:
         if (gnArmoryClearArmedSlot == nSlot && GetTickCount() - gdwArmoryClearArmedTick < ARMORY_CLEAR_CONFIRM_MS)
@@ -846,11 +976,16 @@ static void ARMORY_OnButton(int32_t nButton)
     }
 }
 
-static void ARMORY_SelectSlot(int32_t nSlot)
+static void ARMORY_SelectSlot(int32_t nSlot, int32_t bMerc)
 {
-    if (nSlot == gnArmorySelectedSlot)
+    if (bMerc != gbArmoryMercFocus)
+        gnArmoryClearArmedSlot = -1;
+    gbArmoryMercFocus = bMerc;
+
+    int32_t &nSelected = bMerc ? gnArmorySelectedMercSlot : gnArmorySelectedSlot;
+    if (nSlot == nSelected)
         return;
-    gnArmorySelectedSlot = nSlot;
+    nSelected = nSlot;
     gnArmoryClearArmedSlot = -1;
 }
 
@@ -860,20 +995,23 @@ static void ARMORY_OnDollClick(int32_t nLoc, D2UnitStrc *pCursorItem)
 {
     const int32_t bHeld = ARMORY_GetPlace(nLoc) == ARMORY_PLACE_HELD;
 
-    if (!ARMORY_CanEditDoll())
+    //  The buttons follow the doll clicked.
+    ARMORY_SelectSlot(ARMORY_GetPage(nLoc), ARMORY_IsMercLoc(nLoc));
+
+    if (!ARMORY_CanEditDoll(nLoc))
     {
         if (pCursorItem || bHeld)
         {
-            ARMORY_SetReport(gbArmoryAtObject ? "Armory: the active loadout follows what you wear." : "Armory: dolls can only be changed at the armory.",
+            ARMORY_SetReport(gbArmoryAtObject ? "Armory: the active loadout follows what is worn." : "Armory: dolls can only be changed at the armory.",
                              UI_COLOR_RED);
         }
         return;
     }
 
     if (pCursorItem)
-        ARMORY_SendDollCommand(ARMORY_CMD_DOLL_PUT, gnArmorySelectedSlot, nLoc);
+        ARMORY_SendDollCommand(ARMORY_CMD_DOLL_PUT, ARMORY_GetPage(nLoc), nLoc);
     else if (bHeld)
-        ARMORY_SendDollCommand(ARMORY_CMD_DOLL_TAKE, gnArmorySelectedSlot, nLoc);
+        ARMORY_SendDollCommand(ARMORY_CMD_DOLL_TAKE, ARMORY_GetPage(nLoc), nLoc);
 }
 
 static void ARMORY_BreakChain(SMSGHANDLER_PARAMS *pMsg)
@@ -912,7 +1050,9 @@ static void __stdcall ARMORY_OnLButtonDown(SMSGHANDLER_PARAMS *pMsg)
         for (int32_t nSlot = 0; nSlot < ARMORY_SLOT_COUNT; ++nSlot)
         {
             if (ARMORY_IsPointInRect(ARMORY_GetTabRect(nSlot), pMsg->nXpos, pMsg->nYpos))
-                ARMORY_SelectSlot(nSlot);
+                ARMORY_SelectSlot(nSlot, 0);
+            if (ARMORY_IsPointInRect(ARMORY_GetMercTabRect(nSlot), pMsg->nXpos, pMsg->nYpos))
+                ARMORY_SelectSlot(nSlot, 1);
         }
         for (int32_t nButton = 0; nButton < ARMORY_BUTTON_COUNT; ++nButton)
         {
@@ -1031,10 +1171,13 @@ static void ARMORY_OpenPanel(int32_t bAtObject)
     gnArmoryClearArmedSlot = -1;
     gbArmoryWornSignatureSet = 0;
     gwszArmoryReport[0] = Unicode(0);
+    gbArmoryMercFocus = 0;
     for (int32_t nSlot = 0; nSlot < ARMORY_SLOT_COUNT; ++nSlot)
     {
         if (gaArmorySlots[nSlot].bActive)
             gnArmorySelectedSlot = nSlot;
+        if (gaArmorySlots[nSlot].bMercActive)
+            gnArmorySelectedMercSlot = nSlot;
     }
     WNDPROC_RegisterMessageHandlers(D2GFX_WINDOW_GetWindow(), gArmoryPanelHandlers, ARRAY_SIZE(gArmoryPanelHandlers));
 
@@ -1074,6 +1217,8 @@ void __fastcall ARMORY_GameStarted()
     gnArmoryEditSlot = -1;
     gnArmoryClearArmedSlot = -1;
     gnArmorySelectedSlot = 0;
+    gnArmorySelectedMercSlot = 0;
+    gbArmoryMercFocus = 0;
     gbArmoryShowSwap = 0;
 
     if (!gbArmoryKeyRegistered)
@@ -1167,30 +1312,41 @@ static void ARMORY_DrawEmptySlot(int32_t nLoc, const D2ArmoryRectStrc &tRect)
 }
 
 //  Where a location's item is, for its tooltip. Empty for an item this doll holds and for the active loadout's own worn items.
+//  Whether the loadout a shown location belongs to is the active one of its kind.
+static int32_t ARMORY_IsLocLoadoutActive(int32_t nLoc)
+{
+    const D2ArmoryClientSlotStrc *pSlot = &gaArmorySlots[ARMORY_GetPage(nLoc)];
+    return ARMORY_IsMercLoc(nLoc) ? pSlot->bMercActive : pSlot->bActive;
+}
+
 static void ARMORY_GetPlaceText(int32_t nLoc, char *szText, size_t nSize)
 {
-    const D2ArmoryClientSlotStrc *pSlot = &gaArmorySlots[gnArmorySelectedSlot];
+    const D2ArmoryClientSlotStrc *pSlot = &gaArmorySlots[ARMORY_GetPage(nLoc)];
     const uint8_t nPlace = pSlot->nPlaces[nLoc];
     const int32_t nHolder = nPlace >> 4;
+    const int32_t bActive = ARMORY_IsLocLoadoutActive(nLoc);
     char szName[ARMORY_NAME_LENGTH + 16];
 
     szText[0] = '\0';
     switch (nPlace & 0x0F)
     {
     case ARMORY_PLACE_WORN:
-        if (!pSlot->bActive)
+        if (!bActive)
             snprintf(szText, nSize, "Worn by you");
         break;
     case ARMORY_PLACE_MERC_WORN:
-        if (!pSlot->bActive)
+        if (!bActive)
             snprintf(szText, nSize, "Worn by your mercenary");
         break;
     case ARMORY_PLACE_OTHER_DOLL:
         snprintf(szText, nSize, "Kept by loadout %d (%s)", nHolder + 1, ARMORY_GetSlotName(nHolder, szName, sizeof(szName)));
         break;
+    case ARMORY_PLACE_OTHER_MERC_DOLL:
+        snprintf(szText, nSize, "Kept by mercenary loadout %d (%s)", nHolder + 1,
+                 ARMORY_GetSlotName(nHolder | ARMORY_MERC_SLOT_FLAG, szName, sizeof(szName)));
+        break;
     case ARMORY_PLACE_STORED:         snprintf(szText, nSize, "In your stash, cube or inventory"); break;
     case ARMORY_PLACE_MISSING:        snprintf(szText, nSize, "Missing: the item is gone"); break;
-    case ARMORY_PLACE_MERC_NOT_SAVED: snprintf(szText, nSize, "Not saved: there was no mercenary"); break;
     default: break;
     }
 }
@@ -1201,7 +1357,7 @@ static int32_t ARMORY_IsGhost(int32_t nLoc)
     const uint8_t nPlace = ARMORY_GetPlace(nLoc);
     if (nPlace == ARMORY_PLACE_HELD || nPlace == ARMORY_PLACE_EMPTY)
         return 0;
-    if (gaArmorySlots[gnArmorySelectedSlot].bActive && (nPlace == ARMORY_PLACE_WORN || nPlace == ARMORY_PLACE_MERC_WORN))
+    if (ARMORY_IsLocLoadoutActive(nLoc) && (nPlace == ARMORY_PLACE_WORN || nPlace == ARMORY_PLACE_MERC_WORN))
         return 0;
     return 1;
 }
@@ -1222,13 +1378,13 @@ static D2UnitStrc *ARMORY_DrawLoc(int32_t nLoc, int32_t nMouseX, int32_t nMouseY
         ARMORY_DrawFrame(tRect, 0x80);
     }
 
-    D2UnitStrc *pItem = ARMORY_GetLocItem(gnArmorySelectedSlot, nLoc);
+    D2UnitStrc *pItem = ARMORY_GetLocItem(ARMORY_GetPage(nLoc), nLoc);
     if (!pItem)
     {
         ARMORY_DrawEmptySlot(nLoc, tRect);
         if (nPlace == ARMORY_PLACE_MISSING)
             GFX_DrawFilledRect(tRect.nLeft, tRect.nTop, nWidth, nHeight, gInvHighlightColors[0], DRAWMODE_TRANS25);
-        else if (bHover && ARMORY_CanEditDoll())
+        else if (bHover && ARMORY_CanEditDoll(nLoc))
             GFX_DrawFilledRect(tRect.nLeft, tRect.nTop, nWidth, nHeight, gInvHighlightColors[1], DRAWMODE_TRANS25);
         return NULL;
     }
@@ -1330,12 +1486,22 @@ static void ARMORY_DrawButton(int32_t nButton, int32_t nMouseX, int32_t nMouseY)
 
     const char *szText = gaszArmoryButtonText[nButton];
     int32_t nColor = bEnabled ? (bHover ? UI_COLOR_WHITE : UI_COLOR_GOLD) : UI_COLOR_GREY;
-    if (nButton == ARMORY_BUTTON_CLEAR && gnArmoryClearArmedSlot == gnArmorySelectedSlot)
+    if (nButton == ARMORY_BUTTON_LINK && ARMORY_IsShownPairLinked())
+        szText = "Unlink";
+    if (nButton == ARMORY_BUTTON_CLEAR && gnArmoryClearArmedSlot == ARMORY_GetFocusSlot())
     {
         szText = "Sure?";
         nColor = UI_COLOR_RED;
     }
     ARMORY_DrawText(szText, (tRect.nLeft + tRect.nRight) / 2, tRect.nBottom - 3, nColor, 1);
+}
+
+//  A tab's box: the shown loadout of a kind is lit, brighter while the buttons are for it.
+static void ARMORY_DrawTabBox(const D2ArmoryRectStrc &tRect, int32_t bSelected, int32_t bFocused)
+{
+    D2GFX_DrawBox(tRect.nLeft, tRect.nTop, tRect.nRight, tRect.nBottom, bSelected ? 0x1F : 0x00,
+                  bSelected && bFocused ? DRAWMODE_TRANS75 : bSelected ? DRAWMODE_TRANS25 : DRAWMODE_TRANS50);
+    ARMORY_DrawFrame(tRect, bSelected ? 0xFF : 0x80);
 }
 
 static void ARMORY_DrawTab(int32_t nSlot, int32_t nMouseX, int32_t nMouseY)
@@ -1345,8 +1511,7 @@ static void ARMORY_DrawTab(int32_t nSlot, int32_t nMouseX, int32_t nMouseY)
     const int32_t bSelected = nSlot == gnArmorySelectedSlot;
     const int32_t bHover = ARMORY_IsPointInRect(tRect, nMouseX, nMouseY);
 
-    D2GFX_DrawBox(tRect.nLeft, tRect.nTop, tRect.nRight, tRect.nBottom, bSelected ? 0x1F : 0x00, bSelected ? DRAWMODE_TRANS75 : DRAWMODE_TRANS50);
-    ARMORY_DrawFrame(tRect, bSelected ? 0xFF : 0x80);
+    ARMORY_DrawTabBox(tRect, bSelected, !gbArmoryMercFocus);
 
     //  The name, or the name being typed; an asterisk marks the active loadout.
     char szLine[ARMORY_NAME_LENGTH + 16];
@@ -1371,6 +1536,83 @@ static void ARMORY_DrawTab(int32_t nSlot, int32_t nMouseX, int32_t nMouseY)
     Unicode wszLine[ARMORY_NAME_LENGTH + 16];
     Unicode::toUnicode(wszLine, szLine, ARRAY_SIZE(wszLine) - 1);
     ARMORY_DrawClippedText(wszLine, (tRect.nLeft + tRect.nRight) / 2, tRect.nBottom - 3, nColor, ARMORY_TAB_WIDTH - 4, 1);
+}
+
+//  A mercenary loadout's tab: its number, an asterisk for the active one; green when the shown player loadout loads it. Its name and type
+//  are in the hint line while the mouse is on it.
+static void ARMORY_DrawMercTab(int32_t nSlot, int32_t nMouseX, int32_t nMouseY)
+{
+    const D2ArmoryClientSlotStrc *pSlot = &gaArmorySlots[nSlot];
+    const D2ArmoryRectStrc tRect = ARMORY_GetMercTabRect(nSlot);
+    const int32_t bSelected = nSlot == gnArmorySelectedMercSlot;
+    const int32_t bHover = ARMORY_IsPointInRect(tRect, nMouseX, nMouseY);
+
+    ARMORY_DrawTabBox(tRect, bSelected, gbArmoryMercFocus);
+
+    char szLine[16];
+    snprintf(szLine, sizeof(szLine), "%sM%d", pSlot->bMercActive ? "*" : "", nSlot + 1);
+    int32_t nColor = pSlot->bMercUsed ? UI_COLOR_GOLD : UI_COLOR_GREY;
+    if (pSlot->bMercUsed && gaArmorySlots[gnArmorySelectedSlot].nLinkedMercSlot == nSlot)
+        nColor = UI_COLOR_GREEN;
+    if (gnArmoryEditSlot == (nSlot | ARMORY_MERC_SLOT_FLAG) || (bHover && !bSelected))
+        nColor = UI_COLOR_WHITE;
+    ARMORY_DrawText(szLine, (tRect.nLeft + tRect.nRight) / 2, tRect.nBottom - 5, nColor, 1);
+}
+
+//  The hint line's text when no report is shown, or while the mouse is on a tab: what the tab's loadout is.
+static void ARMORY_GetHintText(int32_t nMouseX, int32_t nMouseY, char *szText, size_t nSize, int32_t *pColor)
+{
+    char szName[ARMORY_NAME_LENGTH + 16];
+    char szOther[ARMORY_NAME_LENGTH + 16];
+    *pColor = UI_COLOR_GREY;
+
+    for (int32_t nSlot = 0; nSlot < ARMORY_SLOT_COUNT; ++nSlot)
+    {
+        const D2ArmoryClientSlotStrc *pSlot = &gaArmorySlots[nSlot];
+        if (ARMORY_IsPointInRect(ARMORY_GetMercTabRect(nSlot), nMouseX, nMouseY))
+        {
+            *pColor = UI_COLOR_LIGHT_GREY;
+            if (!pSlot->bMercUsed)
+                snprintf(szText, nSize, "Mercenary loadout %d: empty.", nSlot + 1);
+            else
+                snprintf(szText, nSize, "Mercenary loadout %d: '%s', %s%s.", nSlot + 1, pSlot->szMercName, ARMORY_GetMercTypeName(pSlot->nMercClass),
+                         pSlot->bMercActive ? ", active" : "");
+            return;
+        }
+
+        if (ARMORY_IsPointInRect(ARMORY_GetTabRect(nSlot), nMouseX, nMouseY) && pSlot->bUsed)
+        {
+            *pColor = UI_COLOR_LIGHT_GREY;
+            if (pSlot->nLinkedMercSlot >= 0)
+                snprintf(szText, nSize, "'%s' loads '%s' with it.", ARMORY_GetSlotName(nSlot, szName, sizeof(szName)),
+                         ARMORY_GetSlotName(pSlot->nLinkedMercSlot | ARMORY_MERC_SLOT_FLAG, szOther, sizeof(szOther)));
+            else
+                snprintf(szText, nSize, "'%s' leaves the mercenary alone.", ARMORY_GetSlotName(nSlot, szName, sizeof(szName)));
+            return;
+        }
+    }
+
+    if (gnArmoryEditSlot >= 0)
+    {
+        *pColor = UI_COLOR_WHITE;
+        const int32_t bCaret = (GetTickCount() / 500) & 1;
+        if (gnArmoryEditSlot & ARMORY_MERC_SLOT_FLAG)
+            snprintf(szText, nSize, "Name: %s%s  (Enter keeps it, Esc cancels)", gszArmoryEditName, bCaret ? "_" : "");
+        else
+            snprintf(szText, nSize, "Type a name, Enter to keep it, Esc to cancel.");
+        return;
+    }
+
+    if (gwszArmoryReport[0].ch)
+    {
+        szText[0] = '\0';
+        return;
+    }
+
+    if (gbArmoryMercFocus)
+        snprintf(szText, nSize, "Buttons: mercenary loadout %d.", gnArmorySelectedMercSlot + 1);
+    else
+        snprintf(szText, nSize, gbArmoryAtObject ? "Drop items on the dolls; click one to take it." : "Dolls change at the armory. Loads in town.");
 }
 
 //  The ids of what the player and the mercenary wear, hashed. The active loadout's doll shows them, so when they change the server
@@ -1495,25 +1737,28 @@ void __fastcall ARMORY_Draw()
         ARMORY_DrawText("Waiting for the server...", nLeft + ARMORY_PANEL_WIDTH / 2, nTop + ARMORY_DOLL_HEIGHT / 2, UI_COLOR_GREY, 1);
     }
 
-    ARMORY_DrawText("Merc", nLeft + ARMORY_TEXT_MARGIN, nTop + ARMORY_MERC_TOP + 12, UI_COLOR_LIGHT_GREY);
-
     for (int32_t nSlot = 0; nSlot < ARMORY_SLOT_COUNT; ++nSlot)
+    {
         ARMORY_DrawTab(nSlot, nMouseX, nMouseY);
+        ARMORY_DrawMercTab(nSlot, nMouseX, nMouseY);
+    }
     for (int32_t nButton = 0; nButton < ARMORY_BUTTON_COUNT; ++nButton)
         ARMORY_DrawButton(nButton, nMouseX, nMouseY);
 
-    //  The report line, or what the panel can do here.
-    if (gwszArmoryReport[0].ch)
+    //  The report line; a tab under the mouse, a name being typed, or what the panel can do here when there is none.
+    char szHint[160];
+    int32_t nHintColor = UI_COLOR_GREY;
+    ARMORY_GetHintText(nMouseX, nMouseY, szHint, sizeof(szHint), &nHintColor);
+    if (szHint[0])
     {
-        ARMORY_DrawClippedText(gwszArmoryReport, nLeft + ARMORY_TEXT_MARGIN, nTop + ARMORY_REPORT_BASELINE, gnArmoryReportColor,
-                               ARMORY_PANEL_WIDTH - 2 * ARMORY_TEXT_MARGIN);
+        Unicode wszHint[160];
+        Unicode::toUnicode(wszHint, szHint, ARRAY_SIZE(wszHint) - 1);
+        ARMORY_DrawClippedText(wszHint, nLeft + ARMORY_TEXT_MARGIN, nTop + ARMORY_REPORT_BASELINE, nHintColor, ARMORY_PANEL_WIDTH - 2 * ARMORY_TEXT_MARGIN);
     }
     else
     {
-        const char *szHint = gnArmoryEditSlot >= 0 ? "Type a name, Enter to keep it, Esc to cancel."
-                           : gbArmoryAtObject      ? "Drop items on the doll; click one to take it."
-                                                   : "Dolls change at the armory. Loads in town.";
-        ARMORY_DrawText(szHint, nLeft + ARMORY_TEXT_MARGIN, nTop + ARMORY_REPORT_BASELINE, UI_COLOR_GREY);
+        ARMORY_DrawClippedText(gwszArmoryReport, nLeft + ARMORY_TEXT_MARGIN, nTop + ARMORY_REPORT_BASELINE, gnArmoryReportColor,
+                               ARMORY_PANEL_WIDTH - 2 * ARMORY_TEXT_MARGIN);
     }
 
     //  The tooltip last, over everything of the panel; not while an item is carried, as in the inventory.

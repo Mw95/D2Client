@@ -57,6 +57,14 @@ void __fastcall ARMORY_HandleSrv12(uint8_t *pPacket)
         return;
     }
 
+    if (pArmory->nType == ARMORY_SRV_OPEN_PANEL)
+    {
+        //  As the stash opens when its object is operated. Opening asks the server for the slots.
+        if (!ARMORY_IsPanelOpen())
+            ARMORY_TogglePanel();
+        return;
+    }
+
     if (pArmory->nSlot >= ARMORY_SLOT_COUNT)
         return;
 

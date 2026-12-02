@@ -35,6 +35,7 @@ enum D2ArmoryServerPacketType : uint8_t
     ARMORY_SRV_SLOT_ITEMS,
     ARMORY_SRV_SLOT_SKILLS,
     ARMORY_SRV_RESULT,
+    ARMORY_SRV_OPEN_PANEL,              // the player operated an armory object (operate function 74): open the panel
 };
 
 enum D2ArmoryResult : uint8_t

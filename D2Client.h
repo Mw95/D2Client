@@ -2561,6 +2561,11 @@ BOOL __fastcall ITEM_IsItemLocked(D2UnitStrc *pUnit);                           
 //  ---- Item.cpp: the refresh hub and the socket modifiers ----
 void __fastcall ITEM_RefreshActiveItems(D2UnitStrc *pUnit);                         // Item.cpp
 void __fastcall ITEM_ApplyGemMods(D2UnitStrc *pItem, D2UnitStrc *pTarget, int32_t nUnused, int32_t bIgnoreBroken);  // Item.cpp
+//  ---- Item.cpp: socketable set items (not in the original game) ----
+BOOL __fastcall ITEM_IsActiveSocketSetHost(D2UnitStrc *pWearer, D2UnitStrc *pHost);  // Item.cpp
+BOOL __fastcall ITEM_HasSocketedSetItems(D2UnitStrc *pItem);                         // Item.cpp
+D2UnitStrc *__fastcall ITEM_GetWearerOfItem(D2UnitStrc *pItem);                      // Item.cpp
+void __fastcall ITEM_RefreshWornSets(D2UnitStrc *pWearer);                           // Item.cpp
 void __fastcall ITEM_OnItemRefPacket7C(D2GSPacketSrv7C *pPacket);                   // Item.cpp
 void __fastcall ITEM_OnItemPairPacket7D(D2GSPacketSrv7D *pPacket);                  // Item.cpp
 void __fastcall ITEM_OnPacket92(D2UnitStrc *pPlayer);                               // Item.cpp

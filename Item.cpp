@@ -801,6 +801,75 @@ static_assert(ITEM_BODYLOC_WALK_COUNT == BODYLOC_SWRARM,
               "the walks stop where the weapon-switch slots begin");
 
 
+//  DIFFERENCE: socketable set items (not in the original game). A set item socketed in an item (a set jewel) is a piece of its set while its host is an
+//  active equipped item of the wearer: on the equip page, off the weapon-switch slots, neither broken nor IFLAG_NOEQUIP; the host can have any
+//  quality. D2Common counts these pieces (ITEMS_GetSetItemsMask) and keeps their bonuses (ITEMS_UpdateSets); the client asks it to, as the
+//  server does. These helpers mirror D2Common's own, which D2Client's import library does not name.
+
+//  The unit holding pItem in its inventory when that unit is not an item, or NULL.
+D2UnitStrc *__fastcall ITEM_GetWearerOfItem(D2UnitStrc *pItem)
+{
+    if (!pItem || pItem->dwUnitType != UNIT_ITEM || !pItem->pItemData)
+        return NULL;
+
+    D2InventoryStrc *pParentInventory = pItem->pItemData->pExtraData.pParentInv;
+    if (!pParentInventory || !pParentInventory->pOwner || pParentInventory->pOwner->dwUnitType == UNIT_ITEM)
+        return NULL;
+
+    return pParentInventory->pOwner;
+}
+
+//  TRUE when pHost is an equipped item of pWearer whose socketed set items count toward their sets.
+BOOL __fastcall ITEM_IsActiveSocketSetHost(D2UnitStrc *pWearer, D2UnitStrc *pHost)
+{
+    if (!pWearer || !pWearer->pInventory || !pHost || pHost->dwUnitType != UNIT_ITEM || !pHost->pItemData)
+        return FALSE;
+
+    if (pHost->pItemData->pExtraData.pParentInv != pWearer->pInventory || D2COMMON_INVENTORY_GetItemNodePage(pHost) != NODEPAGE_EQUIP)
+        return FALSE;
+
+    const uint8_t nBodyLoc = D2COMMON_ITEMS_GetBodyLocation(pHost);
+    if (nBodyLoc == BODYLOC_NONE || nBodyLoc == BODYLOC_SWRARM || nBodyLoc == BODYLOC_SWLARM)
+        return FALSE;
+
+    return (pHost->pItemData->dwItemFlags & (IFLAG_NOEQUIP | IFLAG_BROKEN)) == 0;
+}
+
+//  TRUE when an item holds a set item in its sockets.
+BOOL __fastcall ITEM_HasSocketedSetItems(D2UnitStrc *pItem)
+{
+    if (!pItem || pItem->dwUnitType != UNIT_ITEM || !pItem->pInventory)
+        return FALSE;
+
+    for (D2UnitStrc *pNode = D2COMMON_INVENTORY_GetFirstItem(pItem->pInventory); pNode; pNode = D2COMMON_INVENTORY_GetNextItem(pNode))
+    {
+        D2UnitStrc *pSocketed = D2COMMON_INVENTORY_UnitIsItem(pNode);
+        if (pSocketed && D2COMMON_ITEMS_GetItemQuality(pSocketed) == ITEMQUAL_SET)
+            return TRUE;
+    }
+
+    return FALSE;
+}
+
+//  Counts every set the wearer has on again: each active set item on the body, and each active item holding set items in its sockets, has its
+//  partial states and the wearer's set stat lists rebuilt from the pieces now counted. For when a piece is added without the refresh hub.
+void __fastcall ITEM_RefreshWornSets(D2UnitStrc *pWearer)
+{
+    if (!pWearer || !pWearer->pInventory)
+        return;
+
+    for (int32_t nBodyLoc = BODYLOC_NONE; nBodyLoc < ITEM_BODYLOC_WALK_COUNT; ++nBodyLoc)
+    {
+        D2UnitStrc *pItem = D2COMMON_INVENTORY_GetItemFromBodyLoc(pWearer->pInventory, (D2C_PlayerBodyLocs)nBodyLoc);
+        if (!pItem || !pItem->pItemData || (pItem->pItemData->dwItemFlags & (IFLAG_NOEQUIP | IFLAG_BROKEN)))
+            continue;
+
+        if (D2COMMON_ITEMS_GetItemQuality(pItem) == ITEMQUAL_SET || ITEM_HasSocketedSetItems(pItem))
+            D2COMMON_ITEMS_UpdateSets(pWearer, pItem, 0, 0);
+    }
+}
+
+
 //1.10f: D2Client.0x6FB2B360
 //  Re-evaluates which of a unit's items are active and re-applies their bonuses. It runs only for a player or for a unit with dwFlags bit 9, and
 //  only when it has an inventory. In order: remember the two active skills; activate charms; deactivate anything on the body that no longer
@@ -1007,6 +1076,20 @@ void __fastcall ITEM_RefreshActiveItems(D2UnitStrc *pUnit)
         ITEM_ApplyGemMods(pItem, pUnit, 1, 0);
     }
 
+    //  4b. DIFFERENCE: socketable set items (not in the original game): the set items socketed in an active item that is not itself a set item are
+    //  rebuilt from every piece now counted (a set item host was rebuilt above, its sockets with it, by ITEM_ApplyGemMods' ITEMS_UpdateSets)
+    for (int32_t nBodyLoc = BODYLOC_NONE; nBodyLoc < ITEM_BODYLOC_WALK_COUNT; ++nBodyLoc)
+    {
+        D2UnitStrc *pItem = D2COMMON_INVENTORY_GetItemFromBodyLoc(pInventory, (D2C_PlayerBodyLocs)nBodyLoc);
+        if (!pItem || !pItem->pItemData || D2COMMON_ITEMS_GetItemQuality(pItem) == ITEMQUAL_SET || !ITEM_HasSocketedSetItems(pItem)
+            || (pItem->pItemData->dwItemFlags & (IFLAG_NOEQUIP | IFLAG_BROKEN)))
+        {
+            continue;
+        }
+
+        D2COMMON_ITEMS_UpdateSets(pUnit, pItem, 0, 0);
+    }
+
     //  5. put the two active skills back
     //  Nothing is restored while the skill is out of quantity or below its level requirement: the `sub 2` / `sub 5` chain names states 2 and 7.
     if (nLeftSkillId)
@@ -1113,6 +1196,15 @@ void __fastcall ITEM_ApplyGemMods(D2UnitStrc *pItem, D2UnitStrc *pTarget, int32_
     else
     {
         D2COMMON_ITEMS_UpdateSets(pTarget, pItem, 0, 0);
+
+        //  DIFFERENCE: socketable set items (not in the original game): a set item socketed into an active item is a new piece of its set, so every set
+        //  its wearer has on is counted again.
+        if (pTarget->dwUnitType == UNIT_ITEM && D2COMMON_ITEMS_GetItemQuality(pItem) == ITEMQUAL_SET)
+        {
+            D2UnitStrc *pWearer = ITEM_GetWearerOfItem(pTarget);
+            if (ITEM_IsActiveSocketSetHost(pWearer, pTarget))
+                ITEM_RefreshWornSets(pWearer);
+        }
     }
 
     if (D2COMMON_ITEMS_CheckItemFlag(pItem, IFLAG_NOEQUIP, 72, szItemCpp))

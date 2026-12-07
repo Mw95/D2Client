@@ -4863,6 +4863,97 @@ D2UnitStrc *__fastcall INV_FindComparableEquippedItem(D2InventoryStrc *pInventor
     return pItem;
 }
 
+
+//  DIFFERENCE: socketable set items (not in the original game). A set item socketed in an active equipped item counts as a piece of its set (see
+//  ITEM_IsActiveSocketSetHost). The piece of set item row nSetItemId socketed in one of the active items in pInventory, or NULL.
+static D2UnitStrc *__fastcall INV_FindSocketedSetPiece(D2InventoryStrc *pInventory, int32_t nSetItemId)
+{
+    if (!pInventory)
+        return NULL;
+
+    for (D2UnitStrc *pNode = D2COMMON_INVENTORY_GetFirstItem(pInventory); pNode; pNode = D2COMMON_INVENTORY_GetNextItem(pNode))
+    {
+        D2UnitStrc *pHost = D2COMMON_INVENTORY_UnitIsItem(pNode);
+        if (!pHost || !pHost->pInventory || !ITEM_IsActiveSocketSetHost(pInventory->pOwner, pHost))
+            continue;
+
+        for (D2UnitStrc *pSocketNode = D2COMMON_INVENTORY_GetFirstItem(pHost->pInventory); pSocketNode; pSocketNode = D2COMMON_INVENTORY_GetNextItem(pSocketNode))
+        {
+            D2UnitStrc *pSocketed = D2COMMON_INVENTORY_UnitIsItem(pSocketNode);
+            if (!pSocketed || D2COMMON_ITEMS_GetItemQuality(pSocketed) != ITEMQUAL_SET)
+                continue;
+
+            const int32_t nFileIdx = D2COMMON_ITEMS_GetFileIndex(pSocketed);
+            if (nFileIdx >= 0 && nFileIdx < sgptDataTables->nSetItemsTxtRecordCount
+                && (int16_t)sgptDataTables->pSetItemsTxt[nFileIdx].wSetItemId == nSetItemId)
+            {
+                return pSocketed;
+            }
+        }
+    }
+
+    return NULL;
+}
+
+//  DIFFERENCE: socketable set items (not in the original game): what an item's tooltip says of the set items in its sockets. wszBonus gets each socketed
+//  piece's partial bonuses (its own set-bonus states, by the pieces worn, as MODS_AppendSetBonusText renders them for a set item); while the
+//  item is active, wszStateMods gets the wearer's set bonuses for each set in it, once a set (MODS_AppendStateModsText), leaving out a set item
+//  host's own set, which its own description shows. Each buffer holds 1024 Unicodes and starts empty; the text is capped well short of it,
+//  since the tooltip it joins is built in 1024 Unicodes.
+#define INV_SOCKET_SET_TEXT_CAP 384
+static void __fastcall INV_AppendSocketedSetText(D2UnitStrc *pPlayer, D2UnitStrc *pHost, Unicode *wszBonus, Unicode *wszStateMods)
+{
+    int32_t aShownSets[7];
+    int32_t nShownSets = 0;
+
+    if (!pHost || pHost->dwUnitType != UNIT_ITEM || !pHost->pInventory)
+        return;
+
+    if (D2COMMON_ITEMS_GetItemQuality(pHost) == ITEMQUAL_SET)
+    {
+        if (D2SetItemsTxt *pHostSetItemsTxt = D2COMMON_ITEMS_GetSetItemsTxtRecordFromItem(pHost))
+            aShownSets[nShownSets++] = pHostSetItemsTxt->nSetId;
+    }
+
+    const BOOL bActive = ITEM_IsActiveSocketSetHost(pPlayer, pHost);
+
+    Unicode wszPiece[1024];
+
+    for (D2UnitStrc *pNode = D2COMMON_INVENTORY_GetFirstItem(pHost->pInventory); pNode; pNode = D2COMMON_INVENTORY_GetNextItem(pNode))
+    {
+        D2UnitStrc *pSocketed = D2COMMON_INVENTORY_UnitIsItem(pNode);
+        if (!pSocketed || D2COMMON_ITEMS_GetItemQuality(pSocketed) != ITEMQUAL_SET)
+            continue;
+
+        D2SetItemsTxt *pSetItemsTxt = D2COMMON_ITEMS_GetSetItemsTxtRecordFromItem(pSocketed);
+        if (!pSetItemsTxt)
+            continue;
+
+        wszPiece[0].ch = 0;
+        MODS_AppendSetBonusText(pPlayer, pSocketed, wszPiece, 1024);
+        if (Unicode::strlen(wszBonus) + Unicode::strlen(wszPiece) < INV_SOCKET_SET_TEXT_CAP)
+            Unicode::strcat(wszBonus, wszPiece);
+
+        if (!bActive)
+            continue;
+
+        BOOL bShown = FALSE;
+        for (int32_t i = 0; i < nShownSets; ++i)
+        {
+            if (aShownSets[i] == pSetItemsTxt->nSetId)
+                bShown = TRUE;
+        }
+        if (bShown || nShownSets >= (int32_t)ARRAY_SIZE(aShownSets))
+            continue;
+        aShownSets[nShownSets++] = pSetItemsTxt->nSetId;
+
+        wszPiece[0].ch = 0;
+        MODS_AppendStateModsText(pPlayer, pSocketed, wszPiece, 1024);
+        if (Unicode::strlen(wszStateMods) + Unicode::strlen(wszPiece) < INV_SOCKET_SET_TEXT_CAP)
+            Unicode::strcat(wszStateMods, wszPiece);
+    }
+}
+
 //  DATATBLS_ApplyRatio (0x6FAE5BD0) is written in Shared.cpp.
 
 //1.10f: D2Client.0x6FAE0DC0
@@ -9021,6 +9112,13 @@ static void __fastcall INV_DrawSetItemDescription(D2UnitStrc *pUnit)
         MODS_AppendStateModsText(pPlayer, gpHoverItem, wszStateMods, 512);
     }
 
+    //  DIFFERENCE: socketable set items (not in the original game): the set items in this set item's sockets
+    Unicode wszSocketSetBonus[1024];
+    Unicode wszSocketSetStateMods[1024];
+    wszSocketSetBonus[0].ch = 0;
+    wszSocketSetStateMods[0].ch = 0;
+    INV_AppendSocketedSetText(pPlayer, gpHoverItem, wszSocketSetBonus, wszSocketSetStateMods);
+
     //  the piece list. wszSetText carries over between pieces: a piece with no string skips the format and appends the previous piece's line
     //  again, recoloured (no stock row lacks one). The count is capped at six by D2Common's loader, so pSetItem[] is never overrun.
     for (nPiece = 0; nPiece < pSetsTxt->nSetItems; ++nPiece)
@@ -9030,6 +9128,9 @@ static void __fastcall INV_DrawSetItemDescription(D2UnitStrc *pUnit)
             break;
 
         pEquipped = INV_FindComparableEquippedItem(pInventory, (int16_t)pPiece->wSetItemId);
+        //  DIFFERENCE: socketable set items (not in the original game): a piece socketed in an active equipped item counts as worn
+        if (!pEquipped)
+            pEquipped = INV_FindSocketedSetPiece(pInventory, (int16_t)pPiece->wSetItemId);
         if (pPiece->wStringId)
         {
             //  the piece's name fetched before the format, as pushed
@@ -9042,7 +9143,9 @@ static void __fastcall INV_DrawSetItemDescription(D2UnitStrc *pUnit)
         Unicode::strcat(wszPieceList, wszSetText);
     }
 
-    Unicode::strcpy(wszSetText, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszPieceList, 2));
+    Unicode::strcpy(wszSetText, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszSocketSetStateMods, 4));
+    Unicode::strcat(wszSetText, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszSocketSetBonus, 2));
+    Unicode::strcat(wszSetText, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszPieceList, 2));
     Unicode::strcat(wszSetText, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszSetName, 4));
     if (wszStateMods[0].ch)
     {
@@ -9659,6 +9762,11 @@ void __fastcall INV_DrawItemDescription(D2UnitStrc *pUnit, BOOL bVendorUnit)
         nNameColor = 0;
     }
 
+    Unicode wszSocketSetBonus[1024];
+    Unicode wszSocketSetStateMods[1024];
+    wszSocketSetBonus[0].ch = 0;
+    wszSocketSetStateMods[0].ch = 0;
+
     if (D2COMMON_ITEMS_CheckItemFlag(gpHoverItem, IFLAG_IDENTIFIED, 4196, szInvCpp))
     {
         if (!D2COMMON_ITEMS_CheckItemFlag(gpHoverItem, IFLAG_SOCKETED, 4199, szInvCpp))
@@ -9667,6 +9775,8 @@ void __fastcall INV_DrawItemDescription(D2UnitStrc *pUnit, BOOL bVendorUnit)
             INV_AppendStackQuantityText(gpHoverItem, wszQuantity, pItemsTxt);
         }
         MODS_AppendMagicModsText(gpHoverItem, wszMagicMods, 4096, 1, (const Unicode *)NULL);
+        //  DIFFERENCE: socketable set items (not in the original game): the set items in this item's sockets
+        INV_AppendSocketedSetText(pOwner, gpHoverItem, wszSocketSetBonus, wszSocketSetStateMods);
     }
     else
     {
@@ -9679,7 +9789,10 @@ void __fastcall INV_DrawItemDescription(D2UnitStrc *pUnit, BOOL bVendorUnit)
     INV_BuildItemNameText(gpHoverItem, wszItemName, 256);
 
     //  the combine, bottom to top
-    Unicode::strcpy(wszCombined, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszEtherealSockets, 3));
+    //  DIFFERENCE: socketable set items (not in the original game): the wearer's set bonuses and the socketed pieces' own, below everything else
+    Unicode::strcpy(wszCombined, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszSocketSetStateMods, 4));
+    Unicode::strcat(wszCombined, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszSocketSetBonus, 2));
+    Unicode::strcat(wszCombined, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszEtherealSockets, 3));
     Unicode::strcat(wszCombined, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszMagicMods, 3));
     Unicode::strcat(wszCombined, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszUnidentified, 1));
     Unicode::strcat(wszCombined, (const Unicode *)UI_AddColorCodeToWstring((wchar_t *)wszAttackSpeed, 0));

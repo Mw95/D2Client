@@ -9,6 +9,10 @@ inline const D2C_StringIndices gaPeriodOfDayStrIndices[4] =
 { STR_IDX_21235_ModStre9e, STR_IDX_21237_ModStre9g, STR_IDX_21234_ModStre9d, STR_IDX_21236_ModStre9f };
 static_assert(sizeof(gaPeriodOfDayStrIndices) == 8, "gaPeriodOfDayStrIndices: the item's 8 bytes in the .i64");
 
+//  feature/rorg (not in the original game): the stat that lowers the pieces a set bonus needs, ItemStatCost.txt row 359 -- D2MOO's
+//  STAT_ITEM_SETITEMS_REDUCTION. Declared here, not in the generated D2Constants.h.
+inline constexpr D2C_ItemStats STAT_ITEM_SETITEMS_REDUCTION = (D2C_ItemStats)359;
+
 //  D2Client 0x6FB6FA38
 //  The six set-bonus state ids, 165..170. Read by MODS_AppendSetBonusText and MODS_AppendStateModsText.
 inline const D2C_States gnSetBonusStates[6] = { STATE_ITEMSET1, STATE_ITEMSET2, STATE_ITEMSET3, STATE_ITEMSET4, STATE_ITEMSET5, STATE_ITEMSET6 };

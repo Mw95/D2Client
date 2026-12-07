@@ -1468,6 +1468,31 @@ void __fastcall MODS_AppendMagicModsText(D2UnitStrc *pUnit, Unicode *wszOut, int
 }
 
 
+//  feature/rorg (not in the original game)
+//  The pieces of pItem's set that count for its bonuses, as D2MOO's ITEMS_GetEffectiveSetItemCount counts them for the game itself: the
+//  population count of the mask, plus pPlayer's STAT_ITEM_SETITEMS_REDUCTION once at least two real pieces are worn, at most the set's size.
+//  Without an ItemStatCost.txt row for the stat (unmodded data) it is the original count. Kept here, not imported: the client binds to the
+//  original D2Common.dll by ordinal, which has no such export, and the two must agree or the tooltip shows other bonuses than the character has.
+static int32_t __fastcall MODS_GetEffectiveSetItemCount(D2UnitStrc *pPlayer, D2SetItemsTxt *pSetItemsTxt, uint32_t dwSetItemsMask)
+{
+    int32_t nPieces = dwSetItemsMask < 64 ? gnSixBitPopCount[dwSetItemsMask] : 0;
+    if (!pPlayer || nPieces < 2 || STAT_ITEM_SETITEMS_REDUCTION >= sgptDataTables->nItemStatCostTxtRecordCount)
+        return nPieces;
+
+    const int32_t nReduction = D2COMMON_STATLIST_UnitGetStatValue(pPlayer, STAT_ITEM_SETITEMS_REDUCTION, 0);
+    if (nReduction <= 0)
+        return nPieces;
+
+    nPieces += nReduction;
+    if (D2SetsTxt *pSetsTxt = INV_DataTblsGetSetsTxtRecord(pSetItemsTxt->nSetId))
+    {
+        if (nPieces > pSetsTxt->nSetItems)
+            nPieces = pSetsTxt->nSetItems;
+    }
+    return nPieces;
+}
+
+
 //1.10f: D2Client.0x6FAF32B0
 //  The set item's own bonuses, by the pieces worn. For a set item (UNIT_ITEM, quality ITEMQUAL_SET, a setitems.txt record), the record's add
 //  func (+0x87, a byte) chooses which of the six set-bonus states' lists MODS_BuildStatsText renders onto wszOut, each through the item's own
@@ -1518,7 +1543,8 @@ void __fastcall MODS_AppendSetBonusText(D2UnitStrc *pPlayer, D2UnitStrc *pItem, 
 
     case 2:
         dwSetItemsMask = D2COMMON_ITEMS_GetSetItemsMask(pPlayer, pItem, TRUE);
-        nPieces = dwSetItemsMask < 64 ? gnSixBitPopCount[dwSetItemsMask] : 0;
+        //  feature/rorg: was dwSetItemsMask < 64 ? gnSixBitPopCount[dwSetItemsMask] : 0
+        nPieces = MODS_GetEffectiveSetItemCount(pPlayer, pSetItemsTxt, dwSetItemsMask);
         nExtraPieces = nPieces - 1;
         for (i = 0; i < nExtraPieces; ++i)
             MODS_BuildStatsText(pItem, wszOut, nMaxLen, 0, gnSetBonusStates[i], STATE_NONE, STATLIST_BASE, 1);

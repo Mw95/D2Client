@@ -1,6 +1,7 @@
 #!/bin/sh
 # Host-side check of the dynamic-environment tables: builds EnvTxt.cpp and EnvProfile.cpp against the stubs in stub/ (no Windows headers, no
-# game DLLs), loads data/global/excel/Weather.txt and LevelEnv.txt, then the compiled-in defaults, and fails if the two differ.
+# game DLLs), loads data/global/excel/Weather.txt, LevelEnv.txt, EnvLevelLight.txt and LightSources.txt, then the compiled-in defaults,
+# and fails if the two differ.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)

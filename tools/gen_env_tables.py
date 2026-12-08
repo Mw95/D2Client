@@ -150,15 +150,67 @@ CYCLES = (
 
 # Light per level or act (D2Common). Intensity > 0 fixes the light level instead of following the sun (Lerp 1 moves there one step per
 # update); MaxIntensity caps the sun; Red/Green/Blue, when set, replace the cycle colour.
-LIGHT_COLS = ["Name", "Level", "Act", "Intensity", "MaxIntensity", "Lerp", "Red", "Green", "Blue", "*Comment"]
+# NightScale (D2Client only): the ambient light outdoors at night, in percent; a row with neither Level nor Act is the default for every
+# outdoor level. Indoor levels (levels.txt IsInside) keep their light.
+LIGHT_COLS = ["Name", "Level", "Act", "Intensity", "MaxIntensity", "Lerp", "Red", "Green", "Blue", "NightScale", "*Comment"]
 LIGHT = [
-    ["act 4 default", "", 4, 16, "", 1, "", "", "", "the original act 4 darkness"],
-    ["act 5 default", "", 5, "", 170, "", "", "", "", "the original act 5 cap on daylight"],
-    ["The Pandemonium Fortress", 103, "", 128, "", 1, "", "", "", ""],
-    ["Outer Steppes", 104, "", 64, "", 1, "", "", "", ""],
-    ["Plains of Despair", 105, "", 56, "", 1, "", "", "", ""],
-    ["City of the Damned", 106, "", 48, "", 1, "", "", "", ""],
-    ["Arreat Summit", 120, "", 200, "", 0, 245, 240, 255, "the original bright summit"],
+    ["outdoors default", "", "", "", "", "", "", "", "", 65, "nights are darker, so that torches and spells stand out"],
+    ["act 4 default", "", 4, 16, "", 1, "", "", "", "", "the original act 4 darkness"],
+    ["act 5 default", "", 5, "", 170, "", "", "", "", "", "the original act 5 cap on daylight"],
+    ["The Pandemonium Fortress", 103, "", 128, "", 1, "", "", "", "", ""],
+    ["Outer Steppes", 104, "", 64, "", 1, "", "", "", "", ""],
+    ["Plains of Despair", 105, "", 56, "", 1, "", "", "", "", ""],
+    ["City of the Damned", 106, "", 48, "", 1, "", "", "", "", ""],
+    ["Arreat Summit", 120, "", 200, "", 0, 245, 240, 255, "", "the original bright summit"],
+]
+
+# --- light sources (D2Client) ----------------------------------------------------------------------------------------------------------
+# One row per light owner: Type missile, object or monster, and its row number (missiles.txt, objects.txt, monstats.txt; Name is a label).
+# Radius (subtiles, at most 18), Red/Green/Blue and Intensity replace the original's values when set. Flicker: random intensity loss up to
+# that percent, re-rolled every FlickerRate frames. Pulse: a sine intensity swing of that percent over PulsePeriod frames. RadiusPulse: a
+# sine radius swing in subtiles over PulsePeriod (not for objects, whose light is baked).
+LIGHTSRC_COLS = ["Name", "Type", "Id", "Radius", "Red", "Green", "Blue", "Intensity", "Flicker", "FlickerRate", "Pulse", "PulsePeriod",
+                 "RadiusPulse", "*Comment"]
+
+def torch(name, oid, flicker=25, rate=3):
+    return [name, "object", oid, "", "", "", "", "", flicker, rate, "", "", "", ""]
+
+def spell(name, mid, rgb=("", "", ""), pulse="", period="", radius_pulse="", flicker="", rate="", comment=""):
+    return [name, "missile", mid, "", *rgb, "", flicker, rate, pulse, period, radius_pulse, comment]
+
+LIGHTSRC = [
+    # Fire objects flicker; candles a little, bonfires a lot.
+    torch("Brazier", 29), torch("Candles 1", 33, 12, 2), torch("Candles 2", 34, 12, 2), torch("Tiki torch", 37), torch("Wall torch", 38),
+    torch("Rogue bonfire", 39, 35, 2), torch("Rogue torch 48", 48), torch("Rogue torch 49", 49), torch("Brazier 3", 101),
+    torch("Floor brazier", 102), torch("Jungle torch", 117), torch("Small fire", 160, 35, 2), torch("Medium fire", 161, 35, 2),
+    torch("Large fire", 162, 35, 2), torch("Flame", 273), torch("Act 2 cellar brazier", 283), torch("Act 2 brazier", 285),
+    torch("Act 2 tall brazier", 286), torch("Act 2 small brazier", 287), torch("Wall torch left", 296), torch("Wall torch right", 297),
+    torch("Sewer torch", 327), torch("Kurast torch", 328), torch("Hellfire 1", 345, 30, 2), torch("Hellfire 2", 346, 30, 2),
+    torch("Hellfire 3", 347, 30, 2), torch("Hell brazier 358", 358), torch("Hell brazier 359", 359), torch("Kurast town torch", 370),
+    torch("Act 4 hell brazier", 400), torch("Hell brazier 403", 403), torch("Fortress brazier 1", 408), torch("Fortress brazier 2", 409),
+    torch("Pot of torch", 411), torch("Fire pit", 412, 35, 2), torch("Act 5 torch 1", 434), torch("Act 5 camp fire", 435, 35, 2),
+    torch("Act 5 town torch", 436), torch("Act 5 torch 2", 437), torch("Ice cave torch 1", 480), torch("Ice cave torch 2", 481),
+    torch("Tiki torch 2", 482), torch("Baal's lair torch 1", 489), torch("Baal's lair torch 2", 490), torch("Temple torch 514", 514),
+    torch("Temple torch 515", 515), torch("Red Baal's lair torch 1", 536), torch("Red Baal's lair torch 2", 537),
+    torch("Temple candles", 538, 12, 2), torch("Summit torch", 552), torch("Baal torch big", 560), torch("Fire place", 570, 35, 2),
+    # Spells: fire flickers warm, lightning crackles, cold glows.
+    spell("Firebolt", 58, ("255", "150", "60"), flicker=20, rate=2),
+    spell("Fireball", 62, ("255", "140", "50"), flicker=25, rate=2, radius_pulse=1, period=6),
+    spell("Blaze", 67, ("255", "120", "40"), flicker=30, rate=2),
+    spell("Fire wall", 69, ("255", "120", "40"), flicker=30, rate=2),
+    spell("Inferno 1", 60, ("255", "130", "40"), flicker=30, rate=1),
+    spell("Inferno 2", 61, ("255", "130", "40"), flicker=30, rate=1),
+    spell("Meteor fire", 240, ("255", "110", "30"), flicker=30, rate=2),
+    spell("Charged bolt", 56, ("170", "190", "255"), flicker=50, rate=1),
+    spell("Lightning bolt", 98, ("190", "210", "255"), flicker=40, rate=1),
+    spell("Chain lightning", 93, ("190", "210", "255"), flicker=40, rate=1),
+    spell("Nova", 90, ("170", "190", "255"), flicker=40, rate=1),
+    spell("Lightning strike", 232, ("200", "215", "255"), flicker=40, rate=1),
+    spell("Frozen orb", 260, ("150", "200", "255"), pulse=25, period=20),
+    spell("Glacial spike", 96, ("150", "200", "255"), pulse=20, period=16),
+    spell("Frost nova", 119, ("150", "200", "255"), pulse=20, period=12),
+    spell("Holy bolt", 55, ("255", "245", "200"), pulse=20, period=16),
+    spell("Blessed hammer", 92, ("200", "220", "255"), pulse=30, period=12),
 ]
 
 def text(cols, rows):
@@ -183,17 +235,22 @@ if __name__ == "__main__":
 
     weather, levels = text(WEATHER_COLS, WEATHER), text(LEVEL_COLS, LEVELS)
     cycles, light = text(CYCLE_COLS, CYCLES), text(LIGHT_COLS, LIGHT)
-    files = (("Weather.txt", weather), ("LevelEnv.txt", levels), ("EnvCycles.txt", cycles), ("EnvLevelLight.txt", light))
+    lightsrc = text(LIGHTSRC_COLS, LIGHTSRC)
+    files = (("Weather.txt", weather), ("LevelEnv.txt", levels), ("EnvCycles.txt", cycles), ("EnvLevelLight.txt", light),
+             ("LightSources.txt", lightsrc))
     roots = [ROOT] + ([args.d2moo] if args.d2moo else [])
     for root in roots:
         os.makedirs(os.path.join(root, "data", "global", "excel"), exist_ok=True)
         for name, body in files:
+            if root != ROOT and name == "LightSources.txt":
+                continue    # read by D2Client only
             with open(os.path.join(root, "data", "global", "excel", name), "w", newline="") as f:
                 f.write(body)
     write_inc(os.path.join(ROOT, "EnvDefaults.inc"),
-              "//  EnvDefaults.inc -- generated by tools/gen_env_tables.py; do not edit. The stock Weather.txt and LevelEnv.txt, compiled in as\n"
-              "//  the fallback used when a table is not in the MPQs.\n\n",
-              [("gszEnvDefaultWeatherTxt", weather), ("gszEnvDefaultLevelEnvTxt", levels)])
+              "//  EnvDefaults.inc -- generated by tools/gen_env_tables.py; do not edit. The stock Weather.txt, LevelEnv.txt, EnvLevelLight.txt and\n"
+              "//  LightSources.txt, compiled in as the fallback used when a table is not in the MPQs.\n\n",
+              [("gszEnvDefaultWeatherTxt", weather), ("gszEnvDefaultLevelEnvTxt", levels),
+               ("gszEnvDefaultEnvLevelLightTxt", light), ("gszEnvDefaultLightSourcesTxt", lightsrc)])
     if args.d2moo:
         write_inc(os.path.join(args.d2moo, "source", "D2Common", "src", "DataTbls", "EnvDefaults.inc"),
                   "//  EnvDefaults.inc -- generated by D2Client's tools/gen_env_tables.py --d2moo; do not edit. The stock dynamic-environment\n"

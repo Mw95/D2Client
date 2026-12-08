@@ -4,6 +4,7 @@
 #include "EnvTxt.h"
 #include "EnvProfile.h"
 #include <string>
+#include "EnvDefaults.inc"
 static std::string gDir; static bool gUseFiles = true;
 void *FOG_Alloc(int32_t n, const char *, int32_t, int32_t) { return malloc(n); }
 int32_t FOG_Free(void *p, const char *, int32_t, int32_t) { free(p); return 1; }
@@ -28,6 +29,17 @@ static void dump(const char *title) {
     if (!e) printf("  level %3d: none\n", l);
     else printf("  level %3d: %s / %s chance=%d forced=%d fade=%d\n", l, e->nProfile>=0?ENVPROFILE_Get(e->nProfile)->szName:"-", e->nAltProfile>=0?ENVPROFILE_Get(e->nAltProfile)->szName:"-", e->nChance, e->bForced, e->nFadeIn); }
 }
+static void dumpTable(const char *path, const char *def) {
+  D2EnvTxtTableStrc *t = gUseFiles ? ENVTXT_Load(path) : ENVTXT_LoadFromMemory(def);
+  if (!t) { printf("  %s: missing\n", path); return; }
+  printf("  %s: %d rows x %d columns\n", path, t->nRows, t->nColumns);
+  for (int r = 0; r < t->nRows; ++r) { printf("   "); for (int c = 0; c < t->nColumns; ++c) printf(" %s", ENVTXT_GetString(t, r, c)); printf("\n"); }
+  ENVTXT_Free(t);
+}
+static void dumpLight() {
+  dumpTable("DATA\\GLOBAL\\EXCEL\\EnvLevelLight.txt", gszEnvDefaultEnvLevelLightTxt);
+  dumpTable("DATA\\GLOBAL\\EXCEL\\LightSources.txt", gszEnvDefaultLightSourcesTxt);
+}
 int main(int, char **argv) { gDir = argv[1];
-  ENVPROFILE_Load(); dump("from files"); ENVPROFILE_Unload();
-  gUseFiles = false; ENVPROFILE_Load(); dump("compiled-in defaults"); return 0; }
+  ENVPROFILE_Load(); dump("from files"); dumpLight(); ENVPROFILE_Unload();
+  gUseFiles = false; ENVPROFILE_Load(); dump("compiled-in defaults"); dumpLight(); return 0; }

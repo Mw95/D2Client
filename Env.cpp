@@ -6,6 +6,7 @@
 #include "Env.h"
 #include "Draw.h"
 #include "CoreArchive.h"
+#include "LightFx.h"
 
 
 //  Env.cpp -- the weather of D2Client.dll 1.10: the rain, snow and mud-bubble particle pools, the per-frame weather tick, the lightning flash
@@ -1119,6 +1120,8 @@ void __cdecl ENV_UpdateLightningAndThunder()
             {
                 gnEnvThunderTimer = 3;
                 gbEnvThunderScheduled = 1;
+                //  DYNENV: the flash lights the land around the player, not only the screen.
+                LIGHTFX_FlashAroundPlayer();
             }
         }
 
@@ -1625,14 +1628,17 @@ double __cdecl ENV_GetSplashIntensity()
 
 void __fastcall ENV_ModulateLight(int32_t *pnIntensity, uint8_t *pnRed, uint8_t *pnGreen, uint8_t *pnBlue)
 {
-    if (gflEnvTint[0] == 1.0f && gflEnvTint[1] == 1.0f && gflEnvTint[2] == 1.0f && gflEnvTint[3] == 1.0f)
+    //  DYNENV (Plan 3): outdoors at night the ambient light also falls to the level's NightScale (LIGHTFX_GetNightScale).
+    const float flNight = LIGHTFX_GetNightScale();
+
+    if (gflEnvTint[0] == 1.0f && gflEnvTint[1] == 1.0f && gflEnvTint[2] == 1.0f && gflEnvTint[3] == 1.0f && flNight == 1.0f)
         return;
 
     *pnRed = ENV_ClampByte((int32_t)((float)*pnRed * gflEnvTint[0]));
     *pnGreen = ENV_ClampByte((int32_t)((float)*pnGreen * gflEnvTint[1]));
     *pnBlue = ENV_ClampByte((int32_t)((float)*pnBlue * gflEnvTint[2]));
     if (pnIntensity)
-        *pnIntensity = ENV_ClampByte((int32_t)((float)*pnIntensity * gflEnvTint[3]));
+        *pnIntensity = ENV_ClampByte((int32_t)((float)*pnIntensity * gflEnvTint[3] * flNight));
 }
 
 void __fastcall ENV_GetActLight(int32_t *pnIntensity, uint8_t *pnRed, uint8_t *pnGreen, uint8_t *pnBlue)
@@ -1726,6 +1732,9 @@ void __fastcall SCMD_HandleSrv2E_WeatherStrike(D2EnvPacketSrv2EStrc *pPacket)
 
     if (pPacket->nFlags & 1)
         ENV_TriggerLightningFlash(1);
+
+    //  DYNENV (Plan 3): the strike lights the ground where it lands.
+    LIGHTFX_AddFlash(pPacket->nX, pPacket->nY, 10, 255, 200, 215, 255);
 
     if (pPacket->nMissileId == 0xFFFF)
         return;

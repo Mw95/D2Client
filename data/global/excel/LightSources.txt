@@ -1,0 +1,70 @@
+Name	Type	Id	Radius	Red	Green	Blue	Intensity	Flicker	FlickerRate	Pulse	PulsePeriod	RadiusPulse	*Comment
+Brazier	object	29						25	3				
+Candles 1	object	33						12	2				
+Candles 2	object	34						12	2				
+Tiki torch	object	37						25	3				
+Wall torch	object	38						25	3				
+Rogue bonfire	object	39						35	2				
+Rogue torch 48	object	48						25	3				
+Rogue torch 49	object	49						25	3				
+Brazier 3	object	101						25	3				
+Floor brazier	object	102						25	3				
+Jungle torch	object	117						25	3				
+Small fire	object	160						35	2				
+Medium fire	object	161						35	2				
+Large fire	object	162						35	2				
+Flame	object	273						25	3				
+Act 2 cellar brazier	object	283						25	3				
+Act 2 brazier	object	285						25	3				
+Act 2 tall brazier	object	286						25	3				
+Act 2 small brazier	object	287						25	3				
+Wall torch left	object	296						25	3				
+Wall torch right	object	297						25	3				
+Sewer torch	object	327						25	3				
+Kurast torch	object	328						25	3				
+Hellfire 1	object	345						30	2				
+Hellfire 2	object	346						30	2				
+Hellfire 3	object	347						30	2				
+Hell brazier 358	object	358						25	3				
+Hell brazier 359	object	359						25	3				
+Kurast town torch	object	370						25	3				
+Act 4 hell brazier	object	400						25	3				
+Hell brazier 403	object	403						25	3				
+Fortress brazier 1	object	408						25	3				
+Fortress brazier 2	object	409						25	3				
+Pot of torch	object	411						25	3				
+Fire pit	object	412						35	2				
+Act 5 torch 1	object	434						25	3				
+Act 5 camp fire	object	435						35	2				
+Act 5 town torch	object	436						25	3				
+Act 5 torch 2	object	437						25	3				
+Ice cave torch 1	object	480						25	3				
+Ice cave torch 2	object	481						25	3				
+Tiki torch 2	object	482						25	3				
+Baal's lair torch 1	object	489						25	3				
+Baal's lair torch 2	object	490						25	3				
+Temple torch 514	object	514						25	3				
+Temple torch 515	object	515						25	3				
+Red Baal's lair torch 1	object	536						25	3				
+Red Baal's lair torch 2	object	537						25	3				
+Temple candles	object	538						12	2				
+Summit torch	object	552						25	3				
+Baal torch big	object	560						25	3				
+Fire place	object	570						35	2				
+Firebolt	missile	58		255	150	60		20	2				
+Fireball	missile	62		255	140	50		25	2		6	1	
+Blaze	missile	67		255	120	40		30	2				
+Fire wall	missile	69		255	120	40		30	2				
+Inferno 1	missile	60		255	130	40		30	1				
+Inferno 2	missile	61		255	130	40		30	1				
+Meteor fire	missile	240		255	110	30		30	2				
+Charged bolt	missile	56		170	190	255		50	1				
+Lightning bolt	missile	98		190	210	255		40	1				
+Chain lightning	missile	93		190	210	255		40	1				
+Nova	missile	90		170	190	255		40	1				
+Lightning strike	missile	232		200	215	255		40	1				
+Frozen orb	missile	260		150	200	255				25	20		
+Glacial spike	missile	96		150	200	255				20	16		
+Frost nova	missile	119		150	200	255				20	12		
+Holy bolt	missile	55		255	245	200				20	16		
+Blessed hammer	missile	92		200	220	255				30	12		

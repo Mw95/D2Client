@@ -4,6 +4,7 @@
 #include "D2Client.h"
 #include "chat.h"
 #include "MonUnique.h"
+#include "LightFx.h"
 
 //  MonUnique.cpp -- the boss modifiers (monumod.txt) of D2Client.dll 1.10: the name a boss gets, the handlers gpMonUModHandlers holds and the walk
 //  that runs them, the client's own hooks (gpMonUModCltFuncs, 43 rows of five columns) with their dispatcher and the ring of eight missiles two
@@ -249,7 +250,9 @@ void __fastcall MONUNIQUE_ModLight(D2UnitStrc *pMonster, D2C_MonUMods nModId, in
         if (!pMonStats2Txt)
             return;
 
-        pLight = DLIGHTMAP_AddLight(pMonster, 0, 7, 255, pMonStats2Txt->nLight_R, pMonStats2Txt->nLight_G, pMonStats2Txt->nLight_B);
+        //  DYNENV: through LightSources.txt (LIGHTFX_AddLight).
+        pLight = LIGHTFX_AddLight(pMonster, 0, 7, 255, pMonStats2Txt->nLight_R, pMonStats2Txt->nLight_G, pMonStats2Txt->nLight_B, UNIT_MONSTER,
+                                  (int32_t)pMonster->dwClassId);
     }
 
     pMonster->pLight = pLight;

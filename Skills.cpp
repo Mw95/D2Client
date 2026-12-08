@@ -3,6 +3,7 @@
 #include "DLLmain.h"
 #include "D2Client.h"
 #include "Skills.h"
+#include "LightFx.h"
 
 //  Skills.cpp -- the core of the client's skill code in D2Client.dll 1.10: the Skills.txt `cltstfunc` and `cltdofunc` dispatchers, the casts the
 //  server replays to the client, the target searches, and the missile spawners the class files share.
@@ -1469,8 +1470,16 @@ int32_t __fastcall SKILLS_RunCltStFunc(D2UnitStrc *pUnit, D2C_Skills nSkillId, D
             {
                 //  Each colour is pushed as a whole register of which only the low byte was loaded (`mov cl, [edi+132h] / push ecx`, 0x6FABC644);
                 //  DLIGHTMAP_AddLight stores each into a byte, so the upper bytes are not a value.
-                pLight = DLIGHTMAP_AddLight(pUnit, 1, 1, 0xFF, pMissilesTxt->nRGB[0], pMissilesTxt->nRGB[1], pMissilesTxt->nRGB[2]);
-                DLIGHTMAP_SetTargetRadius(pLight, pMissilesTxt->nLight);
+                //  DYNENV: the cast light follows the missile's LightSources.txt row.
+                int32_t nCastRadius = pMissilesTxt->nLight;
+                uint8_t nCastIntensity = 0xFF;
+                uint8_t nCastRed = pMissilesTxt->nRGB[0];
+                uint8_t nCastGreen = pMissilesTxt->nRGB[1];
+                uint8_t nCastBlue = pMissilesTxt->nRGB[2];
+                LIGHTFX_OverrideLight(UNIT_MISSILE, nCltMissile, &nCastRadius, &nCastIntensity, &nCastRed, &nCastGreen, &nCastBlue);
+                pLight = DLIGHTMAP_AddLight(pUnit, 1, 1, nCastIntensity, nCastRed, nCastGreen, nCastBlue);
+                DLIGHTMAP_SetTargetRadius(pLight, nCastRadius);
+                LIGHTFX_AttachLight(pLight, UNIT_MISSILE, nCltMissile);
                 pOldLight = (D2ClientLightStrc *)D2COMMON_SKILLS_SwapCastLight(pUnit, pLight);
                 if (pOldLight)
                     DLIGHTMAP_RemoveLight(pOldLight);

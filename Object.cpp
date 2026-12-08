@@ -4,6 +4,7 @@
 #include "D2Client.h"
 #include "Game.h"
 #include "Object.h"
+#include "LightFx.h"
 
 //  Object.cpp -- the client's object code of D2Client.dll 1.10: construction and freeing, day and night modes, idle overlays, animation, the shrine
 //  chart's client effects, the client process functions (objects.txt ClientFn), and a portal's state and owner name. 41 OBJECT_ functions, address
@@ -351,14 +352,20 @@ void __fastcall OBJECT_SetLight(D2UnitStrc *pObject, uint16_t nRadius, uint8_t n
         return;
     }
 
+    //  DYNENV: LightSources.txt may replace the radius and the colour, and may animate the light (LIGHTFX_AttachLight).
+    int32_t nLightRadius = (int32_t)(nRadiusWord >> 1);
+    uint8_t nIntensity = 255;
+    LIGHTFX_OverrideLight(UNIT_OBJECT, (int32_t)pObject->dwClassId, &nLightRadius, &nIntensity, &nRed, &nGreen, &nBlue);
+
     if (!pLight)
     {
-        pLight = DLIGHTMAP_AddLight(pObject, 2, nRadiusWord >> 1, 255, nRed, nGreen, nBlue);
+        pLight = DLIGHTMAP_AddLight(pObject, 2, nLightRadius, nIntensity, nRed, nGreen, nBlue);
         pObject->pLight = pLight;
         if (!pLight)
             return;
+        LIGHTFX_AttachLight(pLight, UNIT_OBJECT, (int32_t)pObject->dwClassId);
     }
-    DLIGHTMAP_SetTargetRadius(pLight, nRadiusWord >> 1);
+    DLIGHTMAP_SetTargetRadius(pLight, nLightRadius);
 }
 
 //1.10f: D2Client.0x6FB469D0

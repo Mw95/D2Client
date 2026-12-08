@@ -5,6 +5,7 @@
 #include "Game.h"
 #include "dLightMap.h"
 #include "CoreArchive.h"
+#include "LightFx.h"
 
 //  dLightMap.cpp -- the dynamic light map of D2Client.dll 1.10: the lifecycle of a light node (add, resize, recolour, release, remove), the 48x48
 //  ambient light grid centred on the player, the per-frame light update with its shadow propagation, static-light baking and the warp flash.
@@ -247,6 +248,7 @@ void __fastcall DLIGHTMAP_RemoveLight(D2ClientLightStrc *pLight)
     if (pLight->pnStaticMap)
         FOG_Free(pLight->pnStaticMap, szSourceFile, 385, 0);
 
+    LIGHTFX_DetachLight(pLight);    //  DYNENV
     FOG_Free(pLight, szSourceFile, 387, 0);
     ++gnDLightFreeCount;
 }
@@ -503,6 +505,8 @@ void __cdecl DLIGHTMAP_Init()
         gnReciprocal16[i] = nResult;
     }
 
+    LIGHTFX_Load();     //  DYNENV: LightSources.txt and the night scales
+
 }
 
 //1.10f: D2Client.0x6FAA4A70
@@ -602,6 +606,9 @@ void __cdecl DLIGHTMAP_UpdateForPlayer()
     gnLightGridEndX = nPlayerX - 24 + 48;
     gnLightGridEndY = nPlayerY - 24 + 48;
 
+    //  DYNENV: the flicker and pulse of LightSources.txt and the night's share of the ambient light, before anything is drawn into the grid.
+    LIGHTFX_UpdateFrame();
+
     DLIGHTMAP_RebuildAmbientLight(0);
 
     pUnit = CUNIT_GetPlayer();
@@ -659,6 +666,8 @@ void __cdecl DLIGHTMAP_UpdateForPlayer()
         DLIGHTMAP_Update(pLight, nQualityLevel);
         pLight = pNext;
     }
+
+    LIGHTFX_SmoothGrid();   //  DYNENV
 }
 
 //1.10f: D2Client.0x6FAA4D00
@@ -1585,6 +1594,7 @@ void __cdecl DLIGHTMAP_FreeAll()
         } while (pNext);
     }
     gpDynamicLights = NULL;
+    LIGHTFX_DetachLight(NULL);      //  DYNENV
 }
 
 //1.10f: D2Client.0x6FAA5E10

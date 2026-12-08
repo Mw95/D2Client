@@ -4,6 +4,7 @@
 #include "D2Client.h"
 #include "Game.h"
 #include "Monster.h"
+#include "LightFx.h"
 
 //  Monster.cpp -- the monsters of D2Client.dll 1.10: the client's construction, update and free of a monster unit (MONSTER_InitClientUnit,
 //  MONSTER_DoClientAction, the animation advance for a mode), the critters' AI, the player-slot table, the type-flag and monstats accessors
@@ -1334,7 +1335,9 @@ void __fastcall MONSTER_UpdateClientLight(D2UnitStrc *pUnit)
         return;
     }
 
-    pLight = DLIGHTMAP_AddLight(pUnit, 0, nFinalRadius, 255, pMonStats2Txt->nLight_R, pMonStats2Txt->nLight_G, pMonStats2Txt->nLight_B);
+    //  DYNENV: through LightSources.txt (LIGHTFX_AddLight).
+    pLight = LIGHTFX_AddLight(pUnit, 0, nFinalRadius, 255, pMonStats2Txt->nLight_R, pMonStats2Txt->nLight_G, pMonStats2Txt->nLight_B, UNIT_MONSTER,
+                              (int32_t)pUnit->dwClassId);
     if (pUnit->pLight)
         CUNIT_GfxFreeUnitLightMap(pUnit);
     pUnit->pLight = pLight;

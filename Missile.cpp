@@ -5,6 +5,7 @@
 #include "Game.h"
 #include "CoreArchive.h"
 #include "Missile.h"
+#include "LightFx.h"
 
 //  Missile.cpp -- the client side of the missiles in D2Client.dll 1.10 (image base 0x6FAA0000): the per-frame handlers one per Missiles.txt
 //  pCltDoFunc, the hit handlers one per pCltHitFunc, the per-frame update, the spawn and the helpers they share.
@@ -10000,7 +10001,9 @@ NoRoomAsked:
     else if (pMissilesTxt->nLight || (uint8_t)pParams->nLightRadius)
     {
         CUNIT_GfxFreeUnitLightMap(pMissile);
-        pMissile->pLight = DLIGHTMAP_AddLight(pMissile, 1, pMissilesTxt->nLight, 0xFF, pMissilesTxt->nRGB[0], pMissilesTxt->nRGB[1], pMissilesTxt->nRGB[2]);
+        //  DYNENV: through LightSources.txt (LIGHTFX_AddLight).
+        pMissile->pLight = LIGHTFX_AddLight(pMissile, 1, pMissilesTxt->nLight, 0xFF, pMissilesTxt->nRGB[0], pMissilesTxt->nRGB[1], pMissilesTxt->nRGB[2],
+                                            UNIT_MISSILE, (int32_t)pMissile->dwClassId);
     }
 
     if (pParams->pInitFunc)

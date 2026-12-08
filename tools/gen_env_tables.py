@@ -291,6 +291,38 @@ VARIANCE = [
     ["Arreat Plateau", 112, 100, 100, 85, 125, "Snow,Blizzard", ""],
 ]
 
+# --- the world changes during the game (D2MOO D2Game, Plan 5) ------------------------------------------------------------------------
+# WalkIn.txt: warps in Level (any, or the lvlwarp.txt row Warp) take a player who walks into their selection box (grown by Margin
+# subtiles), without a click. The player must walk out of the box again before the next one takes them, so arriving never bounces back.
+WALKIN_COLS = ["Name", "Level", "Warp", "Margin", "*Comment"]
+WALKIN = [
+    ["Blood Moor", 2, "", 0, "Den of Evil mouth"], ["Cold Plains", 3, "", 0, "cave mouth"], ["Black Marsh", 6, "", 0, "Hole and tower"],
+    ["Tamoe Highland", 7, "", 0, "Pit mouth"], ["Den of Evil", 8, "", 0, ""], ["Cave Level 1", 9, "", 0, ""], ["Hole Level 1", 11, "", 0, ""],
+    ["Pit Level 1", 12, "", 0, ""], ["Cave Level 2", 13, "", 0, ""], ["Hole Level 2", 15, "", 0, ""], ["Pit Level 2", 16, "", 0, ""],
+    ["Rocky Waste", 41, "", 0, "Stony Tomb"], ["Lost City", 44, "", 0, "Ancient Tunnels"], ["Stony Tomb Level 1", 55, "", 0, ""],
+    ["Stony Tomb Level 2", 59, "", 0, ""], ["Ancient Tunnels", 65, "", 0, ""],
+    ["Spider Forest", 76, "", 0, "Spider Cave and Spider Cavern"], ["Flayer Jungle", 78, "", 0, "Swampy Pit and Flayer Dungeon"],
+    ["Spider Cave", 84, "", 0, ""], ["Swampy Pit Level 1", 86, "", 0, ""],
+    ["Glacial Trail", 115, "", 0, ""], ["Drifter Cavern", 116, "", 0, ""], ["Ancients' Way", 118, "", 0, ""], ["Icy Cellar", 119, "", 0, ""],
+]
+
+# MapEdits.txt: a rectangle of SizeX x SizeY subtiles, centred OffsetX/OffsetY subtiles from the anchor, is blocked (collision bits Mask
+# set) or opened (Mask cleared) while the trigger holds, with an optional Object (objects.txt row, mode ObjMode) as its visible part.
+# Anchor: warp (a warp tile; AnchorId: its lvlwarp.txt row, empty: the first found), object (an object of class AnchorId) or level (the
+# level's top-left corner). A blocked warp takes no one. Trigger: always; timer (every Period frames, with Chance percent, for Duration
+# frames); weather (while the level's weather is at full strength); quest (once a player in the game has quest Quest's flag QuestFlag;
+# 0 is "completed"). Message is shown to the players in the level when the edit begins. At most 64 rows. 25 frames are one second.
+MAPEDIT_COLS = ["Name", "Level", "Anchor", "AnchorId", "OffsetX", "OffsetY", "SizeX", "SizeY", "Action", "Mask", "Object", "ObjMode",
+                "Trigger", "Period", "Duration", "Chance", "Quest", "QuestFlag", "Message", "*Comment"]
+MAPEDITS = [
+    ["Cold Plains cave-in", 3, "warp", "", 0, 0, 6, 6, "block", 4101, "", "", "timer", 9000, 1800, 25, "", "",
+     "The ground shakes. Rocks have buried the cave mouth.", "about once in 24 minutes, for 72 seconds"],
+    ["Tamoe Highland cave-in", 7, "warp", "", 0, 0, 6, 6, "block", 4101, "", "", "timer", 9000, 1800, 25, "", "",
+     "The ground shakes. Rocks have buried the pit.", ""],
+    ["Black Marsh flood", 6, "warp", "", 0, 0, 6, 6, "block", 4101, "", "", "weather", "", "", "", "", "",
+     "The rising water floods a passage.", "while the marsh's fog or storm is at full strength"],
+]
+
 def text(cols, rows):
     return "\r\n".join("\t".join(str(c) for c in r) for r in [cols] + rows) + "\r\n"
 
@@ -318,7 +350,9 @@ if __name__ == "__main__":
              ("LightSources.txt", lightsrc))
     shuffle, biomes = text(SHUFFLE_COLS, SHUFFLE), text(BIOME_COLS, BIOMES)
     mazes, variance = text(MAZE_COLS, MAZES), text(VARIANCE_COLS, VARIANCE)
-    d2moo_only = (("LevelShuffle.txt", shuffle), ("LevelBiomes.txt", biomes), ("MazeLayouts.txt", mazes), ("LevelVariance.txt", variance))
+    walkin, mapedits = text(WALKIN_COLS, WALKIN), text(MAPEDIT_COLS, MAPEDITS)
+    d2moo_only = (("LevelShuffle.txt", shuffle), ("LevelBiomes.txt", biomes), ("MazeLayouts.txt", mazes), ("LevelVariance.txt", variance),
+                  ("WalkIn.txt", walkin), ("MapEdits.txt", mapedits))
     roots = [ROOT] + ([args.d2moo] if args.d2moo else [])
     for root in roots:
         os.makedirs(os.path.join(root, "data", "global", "excel"), exist_ok=True)
@@ -343,4 +377,5 @@ if __name__ == "__main__":
                   [("gszEnvDefaultWeatherTxt", weather), ("gszEnvDefaultLevelEnvTxt", levels),
                    ("gszEnvDefaultEnvCyclesTxt", cycles), ("gszEnvDefaultEnvLevelLightTxt", light),
                    ("gszEnvDefaultLevelShuffleTxt", shuffle), ("gszEnvDefaultLevelBiomesTxt", biomes),
-                   ("gszEnvDefaultMazeLayoutsTxt", mazes), ("gszEnvDefaultLevelVarianceTxt", variance)])
+                   ("gszEnvDefaultMazeLayoutsTxt", mazes), ("gszEnvDefaultLevelVarianceTxt", variance),
+                   ("gszEnvDefaultWalkInTxt", walkin), ("gszEnvDefaultMapEditsTxt", mapedits)])

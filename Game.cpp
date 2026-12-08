@@ -6,6 +6,7 @@
 #include "WINMAIN.h"
 #include "CoreArchive.h"
 #include "Game.h"
+#include "WorldFx.h"
 
 //  Game.cpp -- the game application mode of D2Client.dll 1.10: the per-game initialisation (GAME_InitGame), the frame update and draw
 //  (GAME_UpdateFrame, GAME_DrawGameScene), the game-window message handlers, the Startup, Game and CloseWindow application modes, the
@@ -647,6 +648,7 @@ void __fastcall GAME_PreloadActData(uint8_t nAct, uint32_t dwGameSeed, int32_t n
 
     if (gpAct)
         D2COMMON_DUNGEON_FreeAct(gpAct);
+    WORLDFX_Reset();    //  DYNENV (Plan 5): the map edits were on the old act's rooms
     D2DrlgActStrc *pAct = D2COMMON_DUNGEON_AllocAct(nAct, dwGameSeed, TRUE, NULL, gnDifficulty, NULL, nTownLevelId, AUTOMAP_RebuildAutomapLayer, AUTOMAP_AddTown);
     gpAct = pAct;
 
@@ -2311,6 +2313,7 @@ D2C_AppMode __fastcall GAME_AppModeGame()
     if (gpAct)
         D2COMMON_DUNGEON_FreeAct(gpAct);
     gpAct = 0;
+    WORLDFX_Reset();    //  DYNENV (Plan 5)
 
     D2CMP_SPRITECACHE_SpriteFreeAsyncLoads();
     D2CMP_TILECACHE_TileFreeAsyncLoads();

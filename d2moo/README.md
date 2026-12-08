@@ -16,3 +16,4 @@ A newer bundle replaces the older one with the same name. Each one contains the 
 | `levels-plan-2.bundle` | `levels/plan-2` | EnvCycles.txt, EnvLevelLight.txt, Weather.txt gameplay columns, server weather (packets 0x2D/0x2E) |
 | `levels-plan-3.bundle` | `levels/plan-3` | Plan 2 plus the NightScale column in EnvLevelLight.txt |
 | `levels-plan-4.bundle` | `levels/plan-4` | Plan 3 plus dynamic level generation: LevelShuffle, MazeLayouts, LevelBiomes, LevelVariance, and `tools/dynlevels` |
+| `levels-plan-5.bundle` | `levels/plan-5` | Plan 4 plus world changes during the game: WalkIn.txt, MapEdits.txt, `WorldDyn.cpp`, packet 0x2F |

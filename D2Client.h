@@ -764,6 +764,8 @@ struct D2EnvPacketSrv2DStrc;
 struct D2EnvPacketSrv2EStrc;
 void __fastcall SCMD_HandleSrv2D_Weather(D2EnvPacketSrv2DStrc *pPacket);
 void __fastcall SCMD_HandleSrv2E_WeatherStrike(D2EnvPacketSrv2EStrc *pPacket);
+struct D2WorldPacketSrv2FStrc;
+void __fastcall SCMD_HandleSrv2F_MapEdit(D2WorldPacketSrv2FStrc *pPacket);   //  DYNENV (Plan 5): WorldFx.cpp
 
 //  D2Client.0x6FAA4280, Draw\dLightMap.cpp -- allocate a light, fill it and push it at the head of gpDynamicLights. NULL when nRadiusSubtiles <= 0.
 D2ClientLightStrc *__fastcall DLIGHTMAP_AddLight(D2UnitStrc *pUnit, int32_t nType, int32_t nRadiusSubtiles, uint8_t nIntensity, uint8_t nRed, uint8_t nGreen, uint8_t nBlue);

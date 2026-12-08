@@ -217,6 +217,7 @@
     <ClCompile Include="Env.cpp" />
     <ClCompile Include="EnvProfile.cpp" />
     <ClCompile Include="LightFx.cpp" />
+    <ClCompile Include="WorldFx.cpp" />
     <ClCompile Include="EnvTxt.cpp" />
     <ClCompile Include="scroll.cpp" />
     <ClCompile Include="Select.cpp" />
@@ -319,6 +320,7 @@
     <ClInclude Include="Env.h" />
     <ClInclude Include="EnvProfile.h" />
     <ClInclude Include="LightFx.h" />
+    <ClInclude Include="WorldFx.h" />
     <ClInclude Include="EnvTxt.h" />
     <ClInclude Include="EnvDefaults.inc" />
     <ClInclude Include="Fault.h" />

@@ -7,6 +7,7 @@
 #include "Draw.h"
 #include "CoreArchive.h"
 #include "LightFx.h"
+#include "WorldFx.h"
 
 
 //  Env.cpp -- the weather of D2Client.dll 1.10: the rain, snow and mud-bubble particle pools, the per-frame weather tick, the lightning flash
@@ -768,6 +769,9 @@ void __fastcall ENV_UpdateWeatherIntensity(D2SeedStrc *pSeed)
 //  which ease toward it every frame (ENV_UpdateAtmosphere), and the level fade counts down here.
 void __cdecl ENV_UpdateWeather()
 {
+    //  DYNENV (Plan 5): the map edits follow the rooms as they load.
+    WORLDFX_Update();
+
     D2UnitStrc *pPlayer;
     D2ActiveRoomStrc *pRoom;
     const D2EnvProfileStrc *pProfile;

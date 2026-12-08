@@ -11,8 +11,36 @@ WEATHER_COLS = [
     "DayR", "DayG", "DayB", "DayRamp", "TwiR", "TwiG", "TwiB", "TwiRamp", "NightR", "NightG", "NightB", "NightRamp",
     "DayAlpha", "TwiAlpha", "NightAlpha", "Splashes", "Sound", "LightningRate",
     "Phase0Min", "Phase0Range", "Phase1Min", "Phase1Range", "Phase2Min", "Phase2Range", "Phase3Min", "Phase3Range",
-    "FogR", "FogG", "FogB", "FogAlpha", "FogTop", "TintR", "TintG", "TintB", "TintIntensity", "TintBlend", "*Comment",
+    "FogR", "FogG", "FogB", "FogAlpha", "FogTop", "TintR", "TintG", "TintB", "TintIntensity", "TintBlend",
+    # Read by the server (D2MOO D2Game) only.
+    "EffectState", "Stat1", "Value1", "Stat2", "Value2", "Stat3", "Value3", "Stat4", "Value4",
+    "StrikeRate", "StrikeRadius", "StrikeSize", "StrikeMin", "StrikeMax", "StrikeElem", "StrikeMissile", "*Comment",
 ]
+
+# Server-side gameplay, by profile. While the weather is above half strength each player in the level carries a stat list with these
+# itemstatcost.txt stats, under states.txt EffectState (empty: state 111, unused by the original game). StrikeRate: strikes per minute at full
+# strength, StrikeRadius subtiles from a random player, hitting everything within StrikeSize subtiles for StrikeMin-StrikeMax damage of
+# StrikeElem (never lethal), shown on the clients as missiles.txt StrikeMissile (a row name or number).
+MUD = [("velocitypercent", -5)]
+GAMEPLAY = {
+    "Rain": dict(stats=MUD),
+    "RainLong": dict(stats=MUD),
+    "Snow": dict(stats=[("velocitypercent", -10)]),
+    "SnowTundra": dict(stats=[("velocitypercent", -10)]),
+    "SnowSummit": dict(stats=[("velocitypercent", -10)]),
+    "Storm": dict(stats=MUD, strike=[6, 20, 3, 15, 45, "ltng", 232]),
+    "JungleRain": dict(stats=MUD + [("poisonresist", -10)]),
+    "Blizzard": dict(stats=[("velocitypercent", -20), ("coldresist", -20)]),
+    "Sandstorm": dict(stats=[("velocitypercent", -10), ("item_lightradius", -3)]),
+    "Ash": dict(stats=[("fireresist", -10)]),
+    "Embers": dict(stats=[("fireresist", -20)]),
+    "Fog": dict(stats=[("item_lightradius", -4)]),
+}
+
+def gameplay(name):
+    g = GAMEPLAY.get(name, {})
+    stats = (g.get("stats", []) + [("", "")] * 4)[:4]
+    return [""] + [c for st in stats for c in st] + (g.get("strike") or [""] * 7)
 
 VANILLA_PHASES = [7500, 7500, 250, 250, 3000, 3000, 125, 50]
 LONG_PHASES = [7500, 7500, 250, 250, 9000, 3000, 125, 50]          # acts 3 and 5 triple the full-strength phase
@@ -22,7 +50,8 @@ RAIN_RAMPS = [98, 123, 98, -73, 45, 55, 45, -36, 25, 30, 25, -22]
 WIND_RAIN = [92, 71, 2, 125, 375]
 
 def row(name, style, count, speed, size, linger, sway, wind, ramps, alpha, splashes, sound, lightning, phases, fog, tint, comment):
-    return [name, style, *count, *speed, *size, linger, sway, *wind, *ramps, *alpha, splashes, sound, lightning, *phases, *fog, *tint, comment]
+    return [name, style, *count, *speed, *size, linger, sway, *wind, *ramps, *alpha, splashes, sound, lightning, *phases, *fog, *tint,
+            *gameplay(name), comment]
 
 WEATHER = [
     # --- the original game's weather, as profiles -----------------------------------------------------------------------------------------

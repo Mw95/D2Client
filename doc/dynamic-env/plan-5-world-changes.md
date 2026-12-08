@@ -1,7 +1,7 @@
 # Plan 5: the world changes during the game
 
 Plan 5 has three parts: walk-in dungeons, map changes and timed events. The server side lives in the D2MOO branch `levels/plan-5`
-(`d2moo/levels-plan-5.bundle`). That branch documents the tables in detail in `doc/DynamicEnvironment.md`, so this page covers the
+(fork https://github.com/Mw95/D2MOO). That branch documents the tables in detail in `doc/DynamicEnvironment.md`, so this page covers the
 client.
 
 ## What the player sees

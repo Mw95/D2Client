@@ -213,6 +213,84 @@ LIGHTSRC = [
     spell("Blessed hammer", 92, ("200", "220", "255"), pulse=30, period=12),
 ]
 
+# --- dynamic level generation (D2MOO D2Common, Plan 4) ------------------------------------------------------------------------------
+# LevelShuffle.txt: the dungeons of one Group trade entrances per game. Outside is the level with the entrance (a warp), Inside the
+# dungeon's first level. Only side areas: the quest path and its waypoints stay where they are. Rows whose warp is not found are left out.
+SHUFFLE_COLS = ["Name", "Group", "Outside", "Inside", "*Comment"]
+SHUFFLE = [
+    ["Den of Evil", "act1", 2, 8, "Blood Moor"],
+    ["Cave", "act1", 3, 9, "Cold Plains"],
+    ["Hole", "act1", 6, 11, "Black Marsh"],
+    ["Forgotten Tower", "act1", 6, 20, "Black Marsh"],
+    ["Pit", "act1", 7, 12, "Tamoe Highland"],
+    ["Stony Tomb", "act2", 41, 55, "Rocky Waste"],
+    ["Ancient Tunnels", "act2", 44, 65, "Lost City"],
+    ["Spider Cave", "act3", 76, 84, "Spider Forest"],
+    ["Swampy Pit", "act3", 78, 86, "Flayer Jungle"],
+    ["Ruined Temple", "act3", 80, 94, "Kurast Bazaar"],
+    ["Disused Fane", "act3", 80, 95, "Kurast Bazaar"],
+    ["Forgotten Reliquary", "act3", 81, 96, "Upper Kurast"],
+    ["Forgotten Temple", "act3", 81, 97, "Upper Kurast"],
+    ["Ruined Fane", "act3", 82, 98, "Kurast Causeway"],
+    ["Disused Reliquary", "act3", 82, 99, "Kurast Causeway"],
+    ["Drifter Cavern", "act5", 115, 116, "Glacial Trail"],
+    ["Icy Cellar", "act5", 118, 119, "Ancients' Way"],
+]
+
+# LevelBiomes.txt: with Chance percent per game, the band along one Side (N, E, S, W or any) of a wilderness level, Depth percent of the
+# level deep, uses the tile substitutions of level SubFrom (or SubType/SubTheme when set) instead of its own. The donor must use the same
+# tiles (levels.txt LevelType) or its substitutions find nothing to replace.
+BIOME_COLS = ["Name", "Level", "Side", "Depth", "Chance", "SubFrom", "SubType", "SubTheme", "*Comment"]
+BIOMES = [
+    ["Blood Moor woods", 2, "any", 30, 50, 5, "", "", "a strip of Dark Wood"],
+    ["Cold Plains marsh", 3, "any", 30, 50, 6, "", "", "a strip of Black Marsh"],
+    ["Stony Field highland", 4, "any", 30, 50, 7, "", "", "a strip of Tamoe Highland"],
+    ["Dark Wood clearing", 5, "any", 25, 40, 3, "", "", "a strip of Cold Plains"],
+    ["Black Marsh fields", 6, "any", 25, 40, 4, "", "", "a strip of Stony Field"],
+    ["Rocky Waste dunes", 41, "any", 30, 50, 42, "", "", "a strip of Dry Hills"],
+    ["Dry Hills oasis", 42, "any", 30, 40, 43, "", "", "a strip of Far Oasis"],
+    ["Far Oasis ruins", 43, "any", 30, 40, 44, "", "", "a strip of Lost City"],
+]
+
+# MazeLayouts.txt: maze levels whose rooms grow over a cellular-automaton cave map. Fill: percent of cells alive at the start; Steps:
+# smoothing passes; a dead cell comes alive with at least Birth live neighbours, a live one stays with at least Survive; Rooms: percent of
+# the level's lvlmaze.txt room count. Used where the original grows a maze at random: act 1 caves, crypts, jail, catacombs and barracks,
+# and the levels that use the common maze builder (tombs, lairs, act 3 dungeons and sewers, act 5 ice caves). The open area is kept
+# within one and a half times the rooms wanted, so the walls shape the level.
+MAZE_COLS = ["Name", "Level", "Style", "Fill", "Steps", "Birth", "Survive", "Rooms", "*Comment"]
+MAZES = [
+    ["Den of Evil", 8, "cave", 50, 2, 5, 4, 100, ""],
+    ["Cave Level 1", 9, "cave", 50, 2, 5, 4, 100, ""],
+    ["Cave Level 2", 13, "cave", 50, 2, 5, 4, 110, ""],
+    ["Hole Level 1", 11, "cave", 45, 1, 5, 3, 100, "stringier"],
+    ["Hole Level 2", 15, "cave", 45, 1, 5, 3, 110, "stringier"],
+    ["Pit Level 1", 12, "cave", 55, 2, 5, 4, 100, "rounder"],
+    ["Pit Level 2", 16, "cave", 55, 2, 5, 4, 110, "rounder"],
+    ["Stony Tomb Level 1", 55, "cave", 50, 2, 5, 4, 100, "tomb corridors on a cave plan"],
+    ["Stony Tomb Level 2", 59, "cave", 50, 2, 5, 4, 100, ""],
+    ["Crystalline Passage", 113, "cave", 50, 2, 5, 4, 100, ""],
+    ["Glacial Trail", 115, "cave", 45, 1, 5, 3, 100, ""],
+]
+
+# LevelVariance.txt: per game, a level's size (outdoor levels of acts 1, 2, 4 and 5) and monster density are scaled by a percent rolled
+# between Min and Max, and Weather (a comma list of Weather.txt profiles; none: no weather) picks the profile used instead of the LevelEnv.txt row's Profile.
+VARIANCE_COLS = ["Name", "Level", "SizeMin", "SizeMax", "DensityMin", "DensityMax", "Weather", "*Comment"]
+VARIANCE = [
+    ["Blood Moor", 2, 90, 110, 85, 120, "", ""],
+    ["Cold Plains", 3, 90, 115, 85, 125, "Rain,Fog", ""],
+    ["Stony Field", 4, 90, 115, 85, 125, "", ""],
+    ["Dark Wood", 5, 90, 115, 90, 130, "Rain,Fog", ""],
+    ["Black Marsh", 6, 90, 115, 90, 130, "Fog,Storm", ""],
+    ["Tamoe Highland", 7, 90, 115, 90, 130, "", ""],
+    ["Rocky Waste", 41, 90, 115, 85, 125, "Sandstorm,none", ""],
+    ["Dry Hills", 42, 90, 115, 85, 125, "Sandstorm,none", ""],
+    ["Far Oasis", 43, 90, 115, 85, 125, "", ""],
+    ["Lost City", 44, 90, 110, 90, 130, "Sandstorm,none", ""],
+    ["Bloody Foothills", 110, 100, 100, 85, 125, "Snow,Blizzard", "act 5 sizes are fixed by its linker"],
+    ["Frigid Highlands", 111, 100, 100, 85, 125, "Snow,Blizzard", ""],
+    ["Arreat Plateau", 112, 100, 100, 85, 125, "Snow,Blizzard", ""],
+]
+
 def text(cols, rows):
     return "\r\n".join("\t".join(str(c) for c in r) for r in [cols] + rows) + "\r\n"
 
@@ -238,6 +316,9 @@ if __name__ == "__main__":
     lightsrc = text(LIGHTSRC_COLS, LIGHTSRC)
     files = (("Weather.txt", weather), ("LevelEnv.txt", levels), ("EnvCycles.txt", cycles), ("EnvLevelLight.txt", light),
              ("LightSources.txt", lightsrc))
+    shuffle, biomes = text(SHUFFLE_COLS, SHUFFLE), text(BIOME_COLS, BIOMES)
+    mazes, variance = text(MAZE_COLS, MAZES), text(VARIANCE_COLS, VARIANCE)
+    d2moo_only = (("LevelShuffle.txt", shuffle), ("LevelBiomes.txt", biomes), ("MazeLayouts.txt", mazes), ("LevelVariance.txt", variance))
     roots = [ROOT] + ([args.d2moo] if args.d2moo else [])
     for root in roots:
         os.makedirs(os.path.join(root, "data", "global", "excel"), exist_ok=True)
@@ -246,6 +327,10 @@ if __name__ == "__main__":
                 continue    # read by D2Client only
             with open(os.path.join(root, "data", "global", "excel", name), "w", newline="") as f:
                 f.write(body)
+        if root != ROOT:
+            for name, body in d2moo_only:    # read by D2Common only
+                with open(os.path.join(root, "data", "global", "excel", name), "w", newline="") as f:
+                    f.write(body)
     write_inc(os.path.join(ROOT, "EnvDefaults.inc"),
               "//  EnvDefaults.inc -- generated by tools/gen_env_tables.py; do not edit. The stock Weather.txt, LevelEnv.txt, EnvLevelLight.txt and\n"
               "//  LightSources.txt, compiled in as the fallback used when a table is not in the MPQs.\n\n",
@@ -256,4 +341,6 @@ if __name__ == "__main__":
                   "//  EnvDefaults.inc -- generated by D2Client's tools/gen_env_tables.py --d2moo; do not edit. The stock dynamic-environment\n"
                   "//  tables, compiled in as the fallback used when a table is not in the MPQs.\n\n",
                   [("gszEnvDefaultWeatherTxt", weather), ("gszEnvDefaultLevelEnvTxt", levels),
-                   ("gszEnvDefaultEnvCyclesTxt", cycles), ("gszEnvDefaultEnvLevelLightTxt", light)])
+                   ("gszEnvDefaultEnvCyclesTxt", cycles), ("gszEnvDefaultEnvLevelLightTxt", light),
+                   ("gszEnvDefaultLevelShuffleTxt", shuffle), ("gszEnvDefaultLevelBiomesTxt", biomes),
+                   ("gszEnvDefaultMazeLayoutsTxt", mazes), ("gszEnvDefaultLevelVarianceTxt", variance)])

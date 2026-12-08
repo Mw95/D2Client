@@ -1,0 +1,8 @@
+Name	Level	Act	Intensity	MaxIntensity	Lerp	Red	Green	Blue	*Comment
+act 4 default		4	16		1				the original act 4 darkness
+act 5 default		5		170					the original act 5 cap on daylight
+The Pandemonium Fortress	103		128		1				
+Outer Steppes	104		64		1				
+Plains of Despair	105		56		1				
+City of the Damned	106		48		1				
+Arreat Summit	120		200		0	245	240	255	the original bright summit

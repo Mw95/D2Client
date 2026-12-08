@@ -1,0 +1,25 @@
+Set	Cycle	TicksBegin	Period	Red	Green	Blue	TickSpeed	MonDensity	*Comment
+normal	0	320	dawn	125	144	243	1	100	the original cycle; nights spawn 25 % more monsters
+normal	1	340	dawn	208	184	131	1	100	
+normal	2	0	day	255	255	255	1	100	
+normal	3	160	dusk	255	255	255	1	100	
+normal	4	180	dusk	194	152	193	1	100	
+normal	5	200	night	125	144	243	2	125	
+act3	0	320	dawn	125	144	243	1	100	the original act 3: nights pass five times as fast
+act3	1	340	dawn	208	184	131	1	100	
+act3	2	0	day	255	255	255	1	100	
+act3	3	160	dusk	255	255	255	1	100	
+act3	4	180	dusk	194	152	193	1	100	
+act3	5	200	night	125	144	243	10	125	
+act4	0	340	dawn	243	70	243	16	100	the original act 4 colours, cycling sixteen times as fast
+act4	1	350	dawn	208	184	131	16	100	
+act4	2	0	day	255	20	20	16	100	
+act4	3	180	dusk	255	255	30	16	100	
+act4	4	190	dusk	20	152	193	16	100	
+act4	5	200	night	125	144	243	16	100	
+eclipse	0	300	dawn	0	30	243	1	150	the Tainted Sun; monsters are 50 % denser while it lasts
+eclipse	1	0	day	0	30	244	1	150	
+eclipse	2	60	dusk	0	30	243	1	150	
+eclipse	3	120	night	0	30	243	1	150	
+eclipse	4	180	night	0	30	244	1	150	
+eclipse	5	240	night	0	30	243	1	150	

@@ -10,3 +10,8 @@ To put a branch into your fork:
     git push -u origin levels/plan-2
 
 A newer bundle replaces the older one with the same name. Each one contains the whole branch.
+
+| Bundle | Branch | Contents |
+|---|---|---|
+| `levels-plan-2.bundle` | `levels/plan-2` | EnvCycles.txt, EnvLevelLight.txt, Weather.txt gameplay columns, server weather (packets 0x2D/0x2E) |
+| `levels-plan-3.bundle` | `levels/plan-3` | Plan 2 plus the NightScale column in EnvLevelLight.txt |

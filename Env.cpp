@@ -15,6 +15,7 @@
 
 //  DYNENV: the helpers of the dynamic-environment extensions, defined at the end of this file.
 static void ENV_SelectProfile(int32_t nProfile, int32_t bForceReset);
+static void ENV_ApplyServerWeather(int32_t nLevelId);
 static uint32_t ENV_RollPeakParticleCount(D2SeedStrc *pSeed);
 static int32_t ENV_GetPeriodIndex();
 static void ENV_UpdateAtmosphere(BOOL bWeatherOn);
@@ -59,6 +60,14 @@ void __cdecl ENV_Init()
     gnEnvFogTop = 100;
     gnEnvFadeFramesLeft = 0;
     gnEnvFadeFramesTotal = 0;
+
+    gbEnvServerWeather = 0;
+    gnEnvServerLevelId = -1;
+    gnEnvServerProfile = -1;
+    gnEnvServerState = 0;
+    gnEnvServerFramesLeft = 0;
+    gnEnvServerFramesTotal = 0;
+    gbEnvServerForced = 0;
 }
 
 //  The source file, as every assert in this unit hands it to FOG_DisplayAssert (0x6FB7522C).
@@ -140,7 +149,9 @@ void __fastcall ENV_SetRainState(uint32_t eState)
         break;
 
     case 1:
-        ENV_ResetWeather(0);
+        //  DYNENV: the server chooses the profile (packet 0x2D).
+        if (!gbEnvServerWeather)
+            ENV_ResetWeather(0);
         gnEnvPeakParticleCount = ENV_RollPeakParticleCount(&pPlayer->pSeed);
         break;
 
@@ -206,7 +217,13 @@ int32_t __fastcall ENV_ResetWeather(int32_t bForce)
     gnEnvWindTarget = gnEnvWind;
 
     nProfile = -1;
-    if (pLevel)
+    if (gbEnvServerWeather)
+    {
+        //  DYNENV: the server's profile, once its packet for this level has come (ENV_ApplyServerWeather then sets the state).
+        if (gnEnvServerLevelId == nLevelId)
+            nProfile = gnEnvServerProfile;
+    }
+    else if (pLevel)
     {
         nProfile = pLevel->nProfile;
         if (pLevel->nChance < 100 && SEED_RollLimitedRandomNumber(&pPlayer->pSeed, 100) >= pLevel->nChance)
@@ -221,9 +238,16 @@ int32_t __fastcall ENV_ResetWeather(int32_t bForce)
         gnEnvWindTarget = gnEnvWind;
     }
 
-    gbEnvWeatherForced = (pLevel && pLevel->bForced && gpEnvProfile) ? 1 : 0;
-    if (gbEnvWeatherForced)
-        ENV_SetRainState(2u);
+    if (gbEnvServerWeather)
+    {
+        ENV_ApplyServerWeather(nLevelId);
+    }
+    else
+    {
+        gbEnvWeatherForced = (pLevel && pLevel->bForced && gpEnvProfile) ? 1 : 0;
+        if (gbEnvWeatherForced)
+            ENV_SetRainState(2u);
+    }
 
     //  The original ends a storm on switching to snow.
     if (gbEnvWeatherIsSnow && gbEnvLightningActive)
@@ -962,7 +986,12 @@ void __cdecl ENV_UpdateWeather()
         return;
     }
 
-    if (!gnEnvPhaseFramesLeft)
+    if (!gnEnvPhaseFramesLeft && gbEnvServerWeather)
+    {
+        //  DYNENV: the server moves the phase on (packet 0x2D); until then the phase holds at its end.
+        gnEnvPhaseFramesLeft = 1;
+    }
+    else if (!gnEnvPhaseFramesLeft)
     {
         eRainState = gnEnvRainState + 1;
         if (gnEnvRainState == 3)
@@ -1611,4 +1640,105 @@ void __fastcall ENV_GetActLight(int32_t *pnIntensity, uint8_t *pnRed, uint8_t *p
     D2COMMON_ENVIRONMENT_GetLightColorFromAct(gpAct, pnRed, pnGreen, pnBlue);
     *pnIntensity = D2COMMON_ENVIRONMENT_GetIntensityFromAct(gpAct);
     ENV_ModulateLight(pnIntensity, pnRed, pnGreen, pnBlue);
+}
+
+//  ---- DYNENV: the server's weather (packets 0x2D and 0x2E) -------------------------------------------------------------------------------
+
+//  Puts the server's state into the phase machine for the player's level nLevelId: the profile was chosen by ENV_ResetWeather. Entering a
+//  state goes through ENV_SetRainState (which, with gbEnvServerWeather set, does not re-roll the profile); the frames come from the server.
+static void ENV_ApplyServerWeather(int32_t nLevelId)
+{
+    D2UnitStrc *pPlayer;
+    uint32_t eState;
+
+    pPlayer = CUNIT_GetPlayer();
+    if (!pPlayer)
+        return;
+
+    if (gnEnvServerLevelId != nLevelId || !gpEnvProfile)
+    {
+        gbEnvWeatherForced = 0;
+        if (gnEnvRainState)
+            ENV_SetRainState(0);
+        gnEnvTargetParticleCount = 0;
+        gnEnvPhaseFramesTotal = 1;
+        gnEnvPhaseFramesLeft = 1;
+        return;
+    }
+
+    eState = gnEnvServerState & 3;
+    gbEnvWeatherForced = gbEnvServerForced ? 1 : 0;
+
+    if (eState != gnEnvRainState || gbEnvWeatherForced)
+    {
+        //  Skipping into state 2 or 3 needs a peak to hold or fade from: state 1 is where ENV_SetRainState draws it.
+        if (eState >= 2 && gnEnvRainState != 1 && gnEnvRainState != 2)
+            gnEnvPeakParticleCount = ENV_RollPeakParticleCount(&pPlayer->pSeed);
+        ENV_SetRainState(eState);
+    }
+
+    gnEnvPhaseFramesTotal = gnEnvServerFramesTotal > 0 ? (uint32_t)gnEnvServerFramesTotal : 1;
+    gnEnvPhaseFramesLeft = gnEnvServerFramesLeft > 0 ? (uint32_t)gnEnvServerFramesLeft : 1;
+    if (gnEnvPhaseFramesLeft > gnEnvPhaseFramesTotal)
+        gnEnvPhaseFramesLeft = gnEnvPhaseFramesTotal;
+}
+
+//  Packet 0x2D: the weather of a level, sent when the player's level or its weather changes. Applied at once when it is the level the
+//  client already shows; otherwise kept for ENV_ResetWeather on the level change that is still to come.
+void __fastcall SCMD_HandleSrv2D_Weather(D2EnvPacketSrv2DStrc *pPacket)
+{
+    char szProfile[sizeof(pPacket->szProfile) + 1];
+    D2ActiveRoomStrc *pRoom;
+    int32_t nProfile;
+
+    memcpy(szProfile, pPacket->szProfile, sizeof(pPacket->szProfile));
+    szProfile[sizeof(pPacket->szProfile)] = '\0';
+    nProfile = ENVPROFILE_FindByName(szProfile);
+
+    gbEnvServerWeather = 1;
+    gnEnvServerLevelId = pPacket->nLevelId;
+    gnEnvServerProfile = nProfile;
+    gnEnvServerState = nProfile >= 0 ? pPacket->nState : 0;
+    gnEnvServerFramesLeft = pPacket->nFramesLeft;
+    gnEnvServerFramesTotal = pPacket->nFramesTotal;
+    gbEnvServerForced = nProfile >= 0 && pPacket->bForced;
+
+    pRoom = CUNIT_GetPlayerRoom();
+    if (!pRoom || D2COMMON_DUNGEON_GetLevelIdFromRoom(pRoom) != gnEnvServerLevelId || gnEnvLevelId != gnEnvServerLevelId)
+        return;
+
+    if (nProfile != gnEnvProfileIndex)
+        ENV_SelectProfile(nProfile, 0);
+    ENV_ApplyServerWeather(gnEnvServerLevelId);
+}
+
+//  Packet 0x2E: a strike in the player's level. A flash with its thunder, and the strike's missile, a visual only: the server dealt the damage.
+void __fastcall SCMD_HandleSrv2E_WeatherStrike(D2EnvPacketSrv2EStrc *pPacket)
+{
+    D2UnitStrc *pPlayer;
+    D2ActiveRoomStrc *pRoom;
+    D2MissileStrc tParams;
+
+    pPlayer = CUNIT_GetPlayer();
+    pRoom = CUNIT_GetPlayerRoom();
+    if (!pPlayer || !pRoom || D2COMMON_DUNGEON_GetLevelIdFromRoom(pRoom) != pPacket->nLevelId)
+        return;
+
+    if (pPacket->nFlags & 1)
+        ENV_TriggerLightningFlash(1);
+
+    if (pPacket->nMissileId == 0xFFFF)
+        return;
+
+    memset(&tParams, 0, sizeof(tParams));
+    tParams.dwFlags = MISSILESPAWN_STARTPOS | MISSILESPAWN_TARGETOFFSET;
+    tParams.pOwner = pPlayer;
+    tParams.nSkill = 0;
+    tParams.nSkillLevel = 1;
+    tParams.nMissile = pPacket->nMissileId;
+    tParams.nX = pPacket->nX;
+    tParams.nY = pPacket->nY;
+    tParams.nTargetX = 0;
+    tParams.nTargetY = 1;
+    MISSILE_ClientSpawn(&tParams);
 }

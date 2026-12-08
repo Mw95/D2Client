@@ -71,8 +71,8 @@ inline D2SCmdStrc gSCmdTable[174] =
     /* 0x2A */ { (SCmdFn)SCMD_HandleSrv2A_TransactionResult, 15, NULL },
     /* 0x2B */ { (SCmdFn)GAME_NullFunc, 0, NULL },
     /* 0x2C */ { (SCmdFn)SCMD_HandleSrv2C_PlayUnitSound, 8, NULL },
-    /* 0x2D */ { (SCmdFn)GAME_NullFunc, 0, NULL },
-    /* 0x2E */ { (SCmdFn)GAME_NullFunc, 0, NULL },
+    /* 0x2D */ { (SCmdFn)SCMD_HandleSrv2D_Weather, 32, NULL },           //  DYNENV: unused in the original
+    /* 0x2E */ { (SCmdFn)SCMD_HandleSrv2E_WeatherStrike, 10, NULL },     //  DYNENV: unused in the original
     /* 0x2F */ { (SCmdFn)GAME_NullFunc, 0, NULL },
     /* 0x30 */ { (SCmdFn)GAME_NullFunc, 0, NULL },
     /* 0x31 */ { (SCmdFn)GAME_NullFunc, 0, NULL },

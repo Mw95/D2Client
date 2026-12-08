@@ -759,6 +759,11 @@ void __fastcall ENV_GetActLight(int32_t *pnIntensity, uint8_t *pnRed, uint8_t *p
 void __fastcall ENV_ModulateLight(int32_t *pnIntensity, uint8_t *pnRed, uint8_t *pnGreen, uint8_t *pnBlue);
 //  The fade from black on entering a level whose LevelEnv.txt row has a FadeIn; drawn last, over the world.
 void __cdecl ENV_DrawLevelFade();
+//  Packets 0x2D and 0x2E from a D2MOO server: the weather of the player's level and a strike (Env.h has the layouts).
+struct D2EnvPacketSrv2DStrc;
+struct D2EnvPacketSrv2EStrc;
+void __fastcall SCMD_HandleSrv2D_Weather(D2EnvPacketSrv2DStrc *pPacket);
+void __fastcall SCMD_HandleSrv2E_WeatherStrike(D2EnvPacketSrv2EStrc *pPacket);
 
 //  D2Client.0x6FAA4280, Draw\dLightMap.cpp -- allocate a light, fill it and push it at the head of gpDynamicLights. NULL when nRadiusSubtiles <= 0.
 D2ClientLightStrc *__fastcall DLIGHTMAP_AddLight(D2UnitStrc *pUnit, int32_t nType, int32_t nRadiusSubtiles, uint8_t nIntensity, uint8_t nRed, uint8_t nGreen, uint8_t nBlue);

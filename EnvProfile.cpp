@@ -50,7 +50,7 @@ static int32_t ENVPROFILE_ParseStyle(const char *szStyle)
     return ENVSTYLE_NONE;
 }
 
-static int32_t ENVPROFILE_FindByName(const char *szName)
+int32_t ENVPROFILE_FindByName(const char *szName)
 {
     int32_t i;
 

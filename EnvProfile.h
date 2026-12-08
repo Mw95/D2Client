@@ -75,6 +75,8 @@ void ENVPROFILE_Unload();
 
 int32_t ENVPROFILE_GetCount();
 const D2EnvProfileStrc *ENVPROFILE_Get(int32_t nIndex);
+//  The index of the profile with this Name (case-insensitive); -1 when there is none.
+int32_t ENVPROFILE_FindByName(const char *szName);
 
 //  The row for a level: its own, else, when levels.txt Rain is set for it, its act's default; nullptr when the level has no weather.
 const D2EnvLevelStrc *ENVPROFILE_GetLevel(int32_t nLevelId);

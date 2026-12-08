@@ -344,3 +344,42 @@ inline int32_t gnEnvFogTop = 100;
 //  The fade from black on entering a level: frames left and the fade's length.
 inline int32_t gnEnvFadeFramesLeft;
 inline int32_t gnEnvFadeFramesTotal;
+
+//  ---- DYNENV: the server's weather (Plan 2c) ---------------------------------------------------------------------------------------------
+//  A D2MOO server runs the weather and sends packet 0x2D for the player's level; the first one of a game sets gbEnvServerWeather, and from
+//  then on the client shows the server's profile and state instead of rolling its own, and holds a phase that runs out until the server
+//  moves it on. Without the packet (an original server) the client keeps its own weather. Packet 0x2E shows a strike.
+#pragma pack(push, 1)
+struct D2EnvPacketSrv2DStrc                     //  size 0x20; D2MOO's D2GSPacketSrv2D
+{
+    uint8_t nHeader;                            //  0x00  0x2D
+    uint8_t nState;                             //  0x01  0 clear, 1 fade-in, 2 full strength, 3 fade-out
+    uint8_t bForced;                            //  0x02
+    uint8_t nFadeIn;                            //  0x03
+    uint16_t nLevelId;                          //  0x04
+    uint16_t nIntensity;                        //  0x06  0-1024 (unused: the client derives it from the frames)
+    int32_t nFramesLeft;                        //  0x08
+    int32_t nFramesTotal;                       //  0x0C
+    char szProfile[16];                         //  0x10  Weather.txt Name; empty: no weather
+};
+
+struct D2EnvPacketSrv2EStrc                     //  size 0x0A; D2MOO's D2GSPacketSrv2E
+{
+    uint8_t nHeader;                            //  0x00  0x2E
+    uint8_t nFlags;                             //  0x01  1: flash the screen
+    uint16_t nMissileId;                        //  0x02  0xFFFF: none
+    uint16_t nX;                                //  0x04
+    uint16_t nY;                                //  0x06
+    uint16_t nLevelId;                          //  0x08
+};
+#pragma pack(pop)
+
+static_assert(sizeof(D2EnvPacketSrv2DStrc) == 0x20 && sizeof(D2EnvPacketSrv2EStrc) == 0x0A, "gSCmdTable's sizes for 0x2D and 0x2E");
+
+inline BOOL gbEnvServerWeather;
+inline int32_t gnEnvServerLevelId = -1;
+inline int32_t gnEnvServerProfile = -1;
+inline uint32_t gnEnvServerState;
+inline int32_t gnEnvServerFramesLeft;
+inline int32_t gnEnvServerFramesTotal;
+inline BOOL gbEnvServerForced;

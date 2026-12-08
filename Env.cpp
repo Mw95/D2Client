@@ -13,16 +13,23 @@
 //  The original source file is GAME\Env.cpp (the asserts in this unit name it). Address range 0x6FAA6A10..0x6FAA893D; the two out-of-line seed
 //  functions at the end of it, SEED_RollRandomNumber and SEED_RollLimitedRandomNumber, are written in Shared.cpp.
 
+//  DYNENV: the helpers of the dynamic-environment extensions, defined at the end of this file.
+static void ENV_SelectProfile(int32_t nProfile, int32_t bForceReset);
+static uint32_t ENV_RollPeakParticleCount(D2SeedStrc *pSeed);
+static int32_t ENV_GetPeriodIndex();
+static void ENV_UpdateAtmosphere(BOOL bWeatherOn);
+static void ENV_DrawFog();
+
 //1.10f: D2Client.0x6FAA6A10
-//  Creates the three slot pools the weather runs on and primes the wind; ENV_Shutdown is the other half. Each DATAARRAYS_Alloc is followed by
-//  DATAARRAYS_Init. DATAARRAYS_Alloc(pszName, nSlotCount, nSlotSize) takes the name in ecx, the count in edx and the slot size on the stack.
-//      ghEnvParticles   "Environment Particles"   256 slots x 40 bytes
+//  Creates the three slot pools the weather runs on and primes the wind; ENV_Shutdown is the other half.
+//      ghEnvParticles   "Environment Particles"   ENV_MAX_PARTICLES slots x 40 bytes
 //      ghEnvSplashes    "Environment Splashes"    512 slots x 24 bytes
 //      ghEnvBubbles     "Environment Bubbles"     128 slots x 24 bytes
-//  void: the original leaves eax at 170 from its last two stores; the one caller does not read it.
+//  DYNENV: the particle pool has ENV_MAX_PARTICLES slots (256 in the original) so that a blizzard can be dense, and the weather profiles
+//  (Weather.txt, LevelEnv.txt) are loaded here.
 void __cdecl ENV_Init()
 {
-    ghEnvParticles = FOG_DATAARRAYS_Alloc("Environment Particles", 256, 40);
+    ghEnvParticles = FOG_DATAARRAYS_Alloc("Environment Particles", ENV_MAX_PARTICLES, 40);
     FOG_DATAARRAYS_Init(ghEnvParticles);
 
     gnEnvTargetParticleCount = 0;
@@ -40,6 +47,18 @@ void __cdecl ENV_Init()
     gnEnvLastWeatherFrame = 0;
     gnEnvWindTargetRange2 = 170;
     gnEnvWindTargetRange = 170;
+
+    ENVPROFILE_Load();
+    gnEnvProfileIndex = -1;
+    gpEnvProfile = nullptr;
+    gpEnvLevel = nullptr;
+    gnEnvLevelId = 0;
+    gflEnvPhaseStrength = 0.0f;
+    gflEnvTint[0] = gflEnvTint[1] = gflEnvTint[2] = gflEnvTint[3] = 1.0f;
+    gflEnvFogAlpha = 0.0f;
+    gnEnvFogTop = 100;
+    gnEnvFadeFramesLeft = 0;
+    gnEnvFadeFramesTotal = 0;
 }
 
 //  The source file, as every assert in this unit hands it to FOG_DisplayAssert (0x6FB7522C).
@@ -87,18 +106,14 @@ void __cdecl ENV_Shutdown()
 }
 
 //1.10f: D2Client.0x6FAA6AE0
-//  Sets the weather state, 0..3 (the original asserts eState < NUMBER_OF_RAIN_STATES at Env.cpp:298). State 2 is a level map: HARROGATH,
-//  BLOODYFOOTHILLS, ACT5_BARRICADE_1 and ARREATPLATEAU roll wind 42..211 and particles 32..87; TUNDRAWASTELANDS rolls wind 170..225 and particles
-//  32..143; ROCKYSUMMIT and NIHLATHAKSTEMPLE fix the wind at 28 and the count at 256; any other level keeps the current peak and turns lightning off
-//  unless it is snowing.
-//  gbEnvRainStateLocked (0x6FBA7720) is never written, so it is always 0 and its half of the gate always passes; the original tests it all the
-//  same. gbEnvWeatherForced is written by ENV_ResetWeather and ENV_UpdateWeather and refuses state changes away from 2.
-//  Both arms that roll a count write the same value into gnEnvPeakParticleCount and gnEnvTargetParticleCount; every roll uses the player's seed.
+//  Sets the weather state, 0..3: 0 clear, 1 fading in, 2 full strength, 3 fading out (the original asserts eState < NUMBER_OF_RAIN_STATES at
+//  Env.cpp:298). gbEnvRainStateLocked is never written; gbEnvWeatherForced refuses state changes away from 2.
+//  DYNENV: the original's per-level switch is gone. State 1 re-rolls the level's profile (ENV_ResetWeather) and draws the peak particle count
+//  from it; state 2 holds the peak, and on a forced level draws a fresh one and sets the wind to the profile's minimum. A profile with a
+//  LightningRate keeps a storm in progress through state 2; otherwise state 2 ends one, unless it snows, as the original does.
 void __fastcall ENV_SetRainState(uint32_t eState)
 {
     D2UnitStrc *pPlayer;
-    D2ActiveRoomStrc *pRoom;
-    D2C_Levels eLevelId;
 
     if (eState >= 4)
     {
@@ -126,61 +141,27 @@ void __fastcall ENV_SetRainState(uint32_t eState)
 
     case 1:
         ENV_ResetWeather(0);
-        //  The remainder is of the low dword of the new seed, unsigned (xor edx, edx / div ecx at 0x6FAA6B89; the same at 0x6FAA6C00 and 0x6FAA6C53
-        //  below). SEED_RollRandomNumber returns the whole 64-bit seed, so without the cast the % would be a signed 64-bit remainder.
-        gnEnvPeakParticleCount = (int32_t)((uint32_t)SEED_RollRandomNumber(&pPlayer->pSeed) % 0xE0) + 32;
+        gnEnvPeakParticleCount = ENV_RollPeakParticleCount(&pPlayer->pSeed);
         break;
 
     case 2:
-        pRoom = CUNIT_GetPlayerRoom();
-        eLevelId = (D2C_Levels)D2COMMON_DUNGEON_GetLevelIdFromRoom(pRoom);
-        pPlayer = CUNIT_GetPlayer();
-
-        switch (eLevelId)
+        if (gbEnvWeatherForced)
         {
-        case LEVEL_HARROGATH:
-        case LEVEL_BLOODYFOOTHILLS:
-        case LEVEL_ID_ACT5_BARRICADE_1:
-        case LEVEL_ARREATPLATEAU:
-            gnEnvWindTargetBase2 = 42;
-            gnEnvWindTargetBase = 42;
-            gnEnvWindTargetRange2 = 170;
-            gnEnvWindTargetRange = 170;
-            gnEnvPeakParticleCount = (int32_t)((uint32_t)SEED_RollRandomNumber(&pPlayer->pSeed) % 0x38) + 32;
-            gnEnvTargetParticleCount = gnEnvPeakParticleCount;
-            break;
-
-        case LEVEL_TUNDRAWASTELANDS:
-            gnEnvWindTargetBase = 170;
-            gnEnvWindTargetRange = 56;
-            gnEnvWindTargetBase2 = 28;
-            gnEnvWindTargetRange2 = 56;
-            gnEnvPeakParticleCount = (int32_t)((uint32_t)SEED_RollRandomNumber(&pPlayer->pSeed) % 0x70) + 32;
-            gnEnvTargetParticleCount = gnEnvPeakParticleCount;
-            break;
-
-        case LEVEL_ROCKYSUMMIT:
-        case LEVEL_NIHLATHAKSTEMPLE:
-            //  No roll here: the summit and the temple entrance get the wind and the particle count as literals.
-            gnEnvWindTargetBase = 28;
-            gnEnvWindTargetRange = 28;
-            gnEnvWindTargetBase2 = 28;
-            gnEnvWindTargetRange2 = 28;
-            gnEnvWindTarget = 28;
-            gnEnvWind = 28;
-            gnEnvPeakParticleCount = 256;
-            gnEnvTargetParticleCount = 256;
-            break;
-
-        default:
-            gnEnvTargetParticleCount = gnEnvPeakParticleCount;
-            if (gbEnvWeatherIsSnow)
-                break;
-            //  The roll is discarded: the seed is advanced and the result thrown away, as in the original.
-            SEED_RollRandomNumber(&pPlayer->pSeed);
-            gbEnvLightningActive = 0;
-            break;
+            gnEnvPeakParticleCount = ENV_RollPeakParticleCount(&pPlayer->pSeed);
+            if (gpEnvProfile)
+            {
+                gnEnvWind = gpEnvProfile->nWindMin;
+                gnEnvWindTarget = gpEnvProfile->nWindMin;
+            }
         }
+
+        gnEnvTargetParticleCount = gnEnvPeakParticleCount;
+
+        if (gpEnvProfile && gpEnvProfile->nLightningRate > 0)
+            break;
+        if (gbEnvWeatherIsSnow)
+            break;
+        gbEnvLightningActive = 0;
         break;
 
     case 3:
@@ -188,29 +169,23 @@ void __fastcall ENV_SetRainState(uint32_t eState)
         break;
 
     default:
-        //  Unreachable: eState is bounded 0..3 above and all four are handled.
         return;
     }
 }
 
 //1.10f: D2Client.0x6FAA6D40
-//  Resets the weather for the current level and decides whether it is snow; bForce forces the switch to snow and the particle-pool reset,
-//  regardless of the percentage roll. int: every exit is a deliberate xor eax, eax (0x6FAA702A), and ENV_OnLevelChange tail-jumps here.
-//  Outside act 5 (DRLG_GetActNoFromLevelId != 4, zero-based) it never snows: it clears the forced flag, resets the particle pool if it was
-//  snowing, clears gbEnvWeatherIsSnow and re-rolls the wind, then returns without consulting bForce. Inside act 5 the level decides a chance in
-//  percent, the player's seed rolls against it, and roll % 100 >= chance means snow this visit. The four Harrogath-side levels roll against 25;
-//  the summit and the temple entrance are forced, and are handed ENV_SetRainState(2); LEVEL_TUNDRAWASTELANDS and every level the switch does not
-//  name keep the chance at 0, so it always snows there. Whether anything falls is decided by ENV_UpdateWeather, from levels.txt Rain.
-//  The wind roll (SEED_RollLimitedRandomNumber(seed, 375) + 125, (seed, 1500) + 500 and SEED_RollRandomNumber % 0x47 + 92; 312 / 1250 / 127 with
-//  a FOG_Trace of line 399 when there is no player) is written out in both arms, as in the original.
+//  Resets the weather for the player's level. int: every exit returns 0, and ENV_OnLevelChange tail-jumps here.
+//  DYNENV: the original decided only snow or rain, and only in act 5, from a switch over seven levels. Here the level's LevelEnv.txt row (or
+//  its act's default row, for a levels.txt Rain level) names a profile and an alternative; the player's seed rolls the row's Chance to choose
+//  between them, so a given character still sees the same weather on a given visit. bForce resets the particle pool even when the profile is
+//  the same one. The wind is re-rolled as in the original, then set inside the profile's range.
 int32_t __fastcall ENV_ResetWeather(int32_t bForce)
 {
     D2UnitStrc *pPlayer;
     D2ActiveRoomStrc *pRoom;
-    D2C_Levels eLevelId;
-    uint32_t nWind;
-    int32_t bWeatherForced;
-    int32_t nChancePercent;
+    const D2EnvLevelStrc *pLevel;
+    int32_t nLevelId;
+    int32_t nProfile;
 
     pPlayer = CUNIT_GetPlayer();
     if (!pPlayer)
@@ -220,139 +195,57 @@ int32_t __fastcall ENV_ResetWeather(int32_t bForce)
     if (!pRoom)
         return 0;
 
-    eLevelId = (D2C_Levels)D2COMMON_DUNGEON_GetLevelIdFromRoom(pRoom);
+    nLevelId = D2COMMON_DUNGEON_GetLevelIdFromRoom(pRoom);
+    pLevel = ENVPROFILE_GetLevel(nLevelId);
+    gpEnvLevel = pLevel;
+    gnEnvLevelId = nLevelId;
 
-    if (D2COMMON_DRLG_GetActNoFromLevelId(eLevelId) != 4)
+    gnEnvWindChangeTimer = SEED_RollLimitedRandomNumber(&pPlayer->pSeed, 375) + 125;
+    gnEnvThunderTimer = SEED_RollLimitedRandomNumber(&pPlayer->pSeed, 1500) + 500;
+    gnEnvWind = (uint32_t)SEED_RollRandomNumber(&pPlayer->pSeed) % 0x47 + 92;
+    gnEnvWindTarget = gnEnvWind;
+
+    nProfile = -1;
+    if (pLevel)
     {
-        //  Not act 5: it never snows here.
-        if (gbEnvWeatherForced)
-            gbEnvWeatherForced = 0;
-
-        if (gbEnvWeatherIsSnow)
-            ENV_ResetParticlePool();
-
-        gbEnvWeatherIsSnow = 0;
-
-        pPlayer = CUNIT_GetPlayer();
-        if (pPlayer)
-        {
-            gnEnvWindChangeTimer = SEED_RollLimitedRandomNumber(&pPlayer->pSeed, 375) + 125;
-            gnEnvThunderTimer = SEED_RollLimitedRandomNumber(&pPlayer->pSeed, 1500) + 500;
-            gnEnvWind = (uint32_t)SEED_RollRandomNumber(&pPlayer->pSeed) % 0x47 + 92;
-            gnEnvWindTarget = gnEnvWind;
-        }
-        else
-        {
-            FOG_Trace("Env problem with latency at line %d of file %s", 399, szSourceFile);
-            gnEnvWind = 127;
-            gnEnvWindTarget = 127;
-            gnEnvWindChangeTimer = 312;
-            gnEnvThunderTimer = 1250;
-        }
-
-        return 0;
+        nProfile = pLevel->nProfile;
+        if (pLevel->nChance < 100 && SEED_RollLimitedRandomNumber(&pPlayer->pSeed, 100) >= pLevel->nChance)
+            nProfile = pLevel->nAltProfile;
     }
 
-    pPlayer = CUNIT_GetPlayer();
-    if (pPlayer)
+    ENV_SelectProfile(nProfile, bForce);
+
+    if (gpEnvProfile)
     {
-        gnEnvWindChangeTimer = SEED_RollLimitedRandomNumber(&pPlayer->pSeed, 375) + 125;
-        gnEnvThunderTimer = SEED_RollLimitedRandomNumber(&pPlayer->pSeed, 1500) + 500;
-        nWind = (uint32_t)SEED_RollRandomNumber(&pPlayer->pSeed) % 0x47 + 92;
-    }
-    else
-    {
-        FOG_Trace("Env problem with latency at line %d of file %s", 399, szSourceFile);
-        gnEnvWindChangeTimer = 312;
-        gnEnvThunderTimer = 1250;
-        nWind = 127;
+        gnEnvWind = gpEnvProfile->nWindMin + SEED_RollLimitedRandomNumber(&pPlayer->pSeed, gpEnvProfile->nWindRange + 1);
+        gnEnvWindTarget = gnEnvWind;
     }
 
-    gnEnvWind = nWind;
-    gnEnvWindTarget = nWind;
-
-    bWeatherForced = 0;
-    nChancePercent = 0;
-
-    switch (eLevelId)
-    {
-    case LEVEL_HARROGATH:
-    case LEVEL_BLOODYFOOTHILLS:
-    case LEVEL_ID_ACT5_BARRICADE_1:
-    case LEVEL_ARREATPLATEAU:
-        gnEnvParticleFrameBias = 0;
-        nChancePercent = 25;
-        break;
-
-    case LEVEL_ROCKYSUMMIT:
-    case LEVEL_NIHLATHAKSTEMPLE:
-        bWeatherForced = 1;
-        gnEnvParticleFrameBias = 1;
-        nChancePercent = 0;
-        break;
-
-    case LEVEL_TUNDRAWASTELANDS:
-        //  The same two stores as the forced pair, without the force; the original reaches them by jumping into the middle of that arm.
-        gnEnvParticleFrameBias = 1;
-        nChancePercent = 0;
-        break;
-
-    default:
-        break;
-    }
-
-    //  The roll is the player's, so a given character sees the same weather on a given level.
-    if ((int32_t)((uint32_t)SEED_RollRandomNumber(&pPlayer->pSeed) % 0x64) >= nChancePercent || bForce)
-    {
-        gbEnvWeatherForced = bWeatherForced;
-
-        if (bWeatherForced)
-            ENV_SetRainState(2u);
-
-        if (gbEnvLightningActive)
-            gbEnvLightningActive = 0;
-
-        if (gbEnvWeatherIsSnow != 1 || bForce)
-            ENV_ResetParticlePool();
-
-        gbEnvWeatherIsSnow = 1;
-        return 0;
-    }
-
+    gbEnvWeatherForced = (pLevel && pLevel->bForced && gpEnvProfile) ? 1 : 0;
     if (gbEnvWeatherForced)
-        gbEnvWeatherForced = 0;
+        ENV_SetRainState(2u);
 
-    if (gbEnvWeatherIsSnow)
-        ENV_ResetParticlePool();
+    //  The original ends a storm on switching to snow.
+    if (gbEnvWeatherIsSnow && gbEnvLightningActive)
+        gbEnvLightningActive = 0;
 
-    gbEnvWeatherIsSnow = 0;
     return 0;
 }
 
 //1.10f: D2Client.0x6FAA7050
-//  Builds the weather's colour ramps and loads its sprites. The original keeps the level id and the day-ramp counter in one stack slot; the
-//  second act test reads the level id back before the colour loop overwrites it with 0, and the code here has two variables.
-//  The two act tests are separate ifs on the same value, each tripling the third phase's minimum duration:
-//      if (act == 2) gnEnvPhaseDurationMin[2] *= 3;
-//      if (act == 4) gnEnvPhaseDurationMin[2] *= 3;
-//  The loop runs twelve times (nTwilightStep < 480, stepping 40). The three rain ramps walk their own counters at 80, 40 and 24 per step, all
-//  divided by 12 before use, and each mixes green 25, 10 or 5 higher than the other two channels, which tints the rain. The two snow ramps are
-//  grey, nSnowStep + 120 and nSnowStep - 86 on all three channels, from the day counter. The second is the fallback ramp and starts negative,
-//  -86 at step 0, which D2WIN_10034_MixRGB takes as a uint8_t, so it wraps to 170; the same expression is passed here.
-//  Eight images: Rain1..4 and bubble1..4 under DATA\GLOBAL\UncompOverlays, each followed by D2CMP_CELCMP_CelFileGetCelsPerDirection to record its
-//  frame count.
+//  Resets the weather for the level being entered and loads its sprites: Rain1..4 and bubble1..4 under DATA\GLOBAL\UncompOverlays, each
+//  followed by D2CMP_CELCMP_CelFileGetCelsPerDirection to record its frame count. The wind is primed once per process.
+//  DYNENV: the colour ramps and the phase durations are no longer built here: they come from the current profile (ENV_SelectProfile, called
+//  through ENV_ResetWeather).
 void __fastcall ENV_LoadImages(D2C_Levels nLevelId)
 {
     D2UnitStrc *pPlayer;
     uint32_t nWind;
-    int32_t nDayStep;
-    int32_t nTwilightStep;
-    int32_t nNightStep;
-    int32_t nRamp;
-    int32_t nSnowStep;
     int32_t i;
     uint8_t *pImageSize;
     CHAR szPath[260];
+
+    UNREFERENCED_PARAMETER(nLevelId);
 
     ENV_ResetWeather(1);
 
@@ -374,52 +267,13 @@ void __fastcall ENV_LoadImages(D2C_Levels nLevelId)
             nWind = 127;
         }
 
-        gnEnvWind = nWind;
-        gnEnvWindTarget = nWind;
+        if (!gpEnvProfile)
+        {
+            gnEnvWind = nWind;
+            gnEnvWindTarget = nWind;
+        }
         gbEnvWindInitDone = 1;
     }
-
-    gnEnvPhaseDurationMin[0] = 7500;
-    gnEnvPhaseDurationMin[1] = 250;
-    gnEnvPhaseDurationMin[2] = 3000;
-    gnEnvPhaseDurationMin[3] = 125;
-
-    if (D2COMMON_DRLG_GetActNoFromLevelId(nLevelId) == 2)
-        gnEnvPhaseDurationMin[2] *= 3;
-    if (D2COMMON_DRLG_GetActNoFromLevelId(nLevelId) == 4)
-        gnEnvPhaseDurationMin[2] *= 3;
-
-    gnEnvPhaseDurationRange[0] = 7500;
-    gnEnvPhaseDurationRange[1] = 250;
-    gnEnvPhaseDurationRange[2] = 3000;
-    gnEnvPhaseDurationRange[3] = 50;
-
-    nTwilightStep = 0;
-    nNightStep = 0;
-    nDayStep = 0;
-    nRamp = 0;
-
-    do
-    {
-        nSnowStep = nDayStep / 12;
-
-        gEnvRainColoursDay[nRamp] = D2WIN_10034_MixRGB((uint8_t)(98 - nDayStep / 12), (uint8_t)(98 - nDayStep / 12 + 25), (uint8_t)(98 - nDayStep / 12));
-
-        gEnvRainColoursTwilight[nRamp] = D2WIN_10034_MixRGB((uint8_t)(45 - nTwilightStep / 12), (uint8_t)(45 - nTwilightStep / 12 + 10), (uint8_t)(45 - nTwilightStep / 12));
-
-        gEnvRainColoursNight[nRamp] = D2WIN_10034_MixRGB((uint8_t)(25 - nNightStep / 12), (uint8_t)(25 - nNightStep / 12 + 5), (uint8_t)(25 - nNightStep / 12));
-
-        gEnvSnowColours[nRamp] = D2WIN_10034_MixRGB((uint8_t)(nSnowStep + 120), (uint8_t)(nSnowStep + 120), (uint8_t)(nSnowStep + 120));
-
-        //  Starts at -86 and is taken as a uint8_t, so the first entry wraps.
-        gEnvSnowColoursFallback[nRamp] = D2WIN_10034_MixRGB((uint8_t)(nSnowStep - 86), (uint8_t)(nSnowStep - 86), (uint8_t)(nSnowStep - 86));
-
-        nTwilightStep += 40;
-        ++nRamp;
-        nNightStep += 24;
-        nDayStep += 80;
-    }
-    while (nTwilightStep < 480);
 
     wsprintfA(szPath, "%s\\UncompOverlays\\Rain1", aDataGlobal);
     gpEnvRainImages[0] = ARCHIVE_CellFileLoadWithSize(szPath, (uint32_t *)&pImageSize, 0);
@@ -578,33 +432,30 @@ void __fastcall ENV_SpawnBubble(int32_t nX, int32_t nY, int32_t nPerspX, int32_t
 }
 
 //1.10f: D2Client.0x6FAA7D70
-//  Rolls one weather particle, rain or snow by gbEnvWeatherIsSnow: a 40-byte record in its own pool. The seed comes in as an argument, which no
-//  other spawner takes. void: the original reuses eax for the allocator handle, the period of day, the transparency byte and the colour-ramp index.
+//  Rolls one weather particle into a free slot of the 40-byte pool, from the seed it is handed.
 //      x = roll(gnScreenWidth);  groundY = roll(gnScreenHeight - 87) + 40;  y = roll(groundY + 20) - 20 (may start above the screen);
-//      sway = roll(512);  fDepth = (groundY - 40) / (screenHeight - 87), 0..1, used for both size and speed
-//  Snow: speed 8 + 28 * fDepth, linger 1, trans -1; size 7 * depthPixels / (screenHeight - 87), plus one when gnEnvParticleFrameBias is set, a
-//  shape index (the original asserts nSize < NUM_SNOW_SHAPES at Env.cpp:910, so 8 shapes); colour gEnvSnowColours or gEnvSnowColoursFallback by
-//  display type, indexed by 12 * nSize / 8 and then halved or quartered by the period of day.
-//  Rain: speed 15 + 15 * fDepth, linger 3, size 4 + 8 * fDepth (the length of the streak ENV_UpdateLightningAndThunder draws); colour one of the
-//  three rain ramps by period of day, indexed by SEED_RollLimitedRandomNumber(seed, 12), a roll that advances the seed.
-//  The original asserts nPeriodOfDay < NUM_ENVIRONMENTS at Env.cpp:852 (4 environments). CUNIT_GetPlayerRoom feeds DUNGEON_GetLevelIdFromRoom
-//  and the level id is never used, the period of day comes from gpAct; both calls are in the original.
-//  The fallback-colour test is an interval with a hole: if (type > 0 && (type <= 3 || type == 6)) bFallbackColours = 0; so GDI, SOFTWARE, DDRAW
-//  and DIRECT3D get the true ramp and GLIDE, OPENGL and RAVE the fallback. The casts of gpAct to D2DrlgActStrc * are redundant.
+//      sway = roll(512);  fDepth = (groundY - 40) / (screenHeight - 87), 0 (far) .. 1 (near), used for size, speed and colour
+//  DYNENV: the particle follows the current profile's style instead of the rain/snow switch:
+//      flake    size = SizeBase + SizeDepth * depth, a snow shape 0..7; colour ramp entry 12 * size / 8 of the day ramp, halved at twilight and
+//               quartered at night, as the original's snow
+//      streak   size = SizeBase + SizeDepth * depth, the streak's length; colour a random entry of the period's ramp, as the original's rain
+//      mote     size as a streak, at least 1; the near motes take the first (brightest) ramp entries
+//  speed = SpeedBase + SpeedDepth * depth, linger and alpha come from the profile. A profile of style none spawns nothing.
 void __fastcall ENV_SpawnParticle(D2SeedStrc *pSeed)
 {
+    const D2EnvProfileStrc *pProfile;
     int32_t nSlotHandle;
     D2ClientEnvParticleStrc *pParticle;
     int32_t nGroundY;
     int32_t nDepthPixels;
-    int32_t nSizeFromDepth;
-    uint32_t nSize;
-    int32_t bFallbackColours;
-    int32_t eDisplayType;
-    int32_t nPeriodOfDay;
+    int32_t nSize;
+    int32_t nPeriod;
     int32_t nColourIdx;
-    int32_t nRainColourIdx;
     float fDepth;
+
+    pProfile = gpEnvProfile;
+    if (!pProfile || pProfile->nStyle == ENVSTYLE_NONE)
+        return;
 
     nSlotHandle = FOG_DATAARRAYS_AllocSlot(ghEnvParticles);
     if (nSlotHandle == -1)
@@ -617,98 +468,47 @@ void __fastcall ENV_SpawnParticle(D2SeedStrc *pSeed)
 
     nGroundY = (int32_t)SEED_RollLimitedRandomNumberInline(pSeed, gnScreenHeight - 87) + 40;
     pParticle->nGroundY = nGroundY;
-
-    //  Born up to twenty pixels above the top of the screen.
     pParticle->nY = (int32_t)SEED_RollLimitedRandomNumberInline(pSeed, nGroundY + 20) - 20;
     pParticle->nSwayPhase = (int32_t)SEED_RollLimitedRandomNumberInline(pSeed, 512);
 
     nDepthPixels = pParticle->nGroundY - 40;
     fDepth = (float)((double)nDepthPixels / (double)(gnScreenHeight - 87));
 
-    if (gbEnvWeatherIsSnow)
+    nPeriod = ENV_GetPeriodIndex();
+    pParticle->nTransIndex = pProfile->nAlpha[nPeriod];
+    pParticle->nLingerFrames = pProfile->nLinger;
+    pParticle->nSpeed = pProfile->nSpeedBase + (int32_t)(fDepth * (float)pProfile->nSpeedDepth);
+
+    switch (pProfile->nStyle)
     {
-        pParticle->nTransIndex = (uint8_t)-1;
+    case ENVSTYLE_FLAKE:
+        nSize = pProfile->nSizeBase + pProfile->nSizeDepth * nDepthPixels / (gnScreenHeight - 87);
+        if (nSize < 0)
+            nSize = 0;
+        if (nSize >= NUM_ENV_SNOW_SHAPES)
+            nSize = NUM_ENV_SNOW_SHAPES - 1;
+        pParticle->nSize = nSize;
 
-        //  The roll is discarded: the seed is advanced and nothing is kept.
-        SEED_RollRandomNumber(pSeed);
+        nColourIdx = 12 * nSize / 8;
+        if (nPeriod == ENV_PERIOD_TWILIGHT)
+            nColourIdx /= 2;
+        else if (nPeriod == ENV_PERIOD_NIGHT)
+            nColourIdx /= 4;
+        pParticle->nColour = gEnvRamp[ENV_PERIOD_DAY][nColourIdx];
+        break;
 
-        bFallbackColours = 1;
-        pParticle->nLingerFrames = 1;
-        //  The -28.0 is gfConstNeg28 (fmul at 0x6FAA7EBF), taken in double as the x87 product is.
-        pParticle->nSpeed = 8 - (int32_t)(double)(fDepth * (double)gfConstNeg28);
+    case ENVSTYLE_STREAK:
+        pParticle->nSize = pProfile->nSizeBase + (int32_t)(fDepth * (float)pProfile->nSizeDepth);
+        pParticle->nColour = gEnvRamp[nPeriod][SEED_RollLimitedRandomNumber(pSeed, ENV_RAMP_SIZE)];
+        break;
 
-        nSizeFromDepth = 7 * nDepthPixels / (gnScreenHeight - 87);
-        pParticle->nSize = nSizeFromDepth;
-        if (gnEnvParticleFrameBias)
-            pParticle->nSize = nSizeFromDepth + 1;
-
-        nSize = pParticle->nSize;
-        if (nSize >= 8)
-        {
-            FOG_DisplayAssert("tParticle->nSize < NUM_SNOW_SHAPES && tParticle->nSize >= 0", szSourceFile, 910);
-            exit(-1);
-        }
-
-        eDisplayType = D2GFX_GetDisplayType();
-        if (eDisplayType > 0 && (eDisplayType <= 3 || eDisplayType == DISPLAYTYPE_DIRECT3D))
-            bFallbackColours = 0;
-
-        //  Both results are thrown away.
-        D2COMMON_DUNGEON_GetLevelIdFromRoom(CUNIT_GetPlayerRoom());
-
-        nPeriodOfDay = D2COMMON_ENVIRONMENT_GetPeriodOfDayFromAct(gpAct, nullptr);
-        if ((uint32_t)nPeriodOfDay >= 4)
-        {
-            FOG_DisplayAssert("nPeriodOfDay >= 0 && nPeriodOfDay < NUM_ENVIRONMENTS", szSourceFile, 852);
-            exit(-1);
-        }
-
-        pParticle->nTransIndex = gaEnvSnowTransByPeriod[2 * nPeriodOfDay];
-
-        nColourIdx = 12 * (int32_t)nSize / 8;
-        if (bFallbackColours)
-        {
-            pParticle->nColour = gEnvSnowColoursFallback[nColourIdx];
-        }
-        else
-        {
-            //  Day keeps the full index; the two twilights halve it and night
-            //  quarters it, so a darker sky picks a darker entry of the ramp.
-            if (nPeriodOfDay == 1 || nPeriodOfDay == 3)
-                nColourIdx /= 2;
-            else if (nPeriodOfDay == 2)
-                nColourIdx /= 4;
-            pParticle->nColour = gEnvSnowColours[nColourIdx];
-        }
-    }
-    else
-    {
-        //  The ramp entry is a roll and advances the seed, like the snow's: D2Common's SEED_RollLimitedRandomNumber, out of line.
-        nRainColourIdx = SEED_RollLimitedRandomNumber(pSeed, 12);
-
-        switch (D2COMMON_ENVIRONMENT_GetPeriodOfDayFromAct(gpAct, nullptr))
-        {
-        case 0:
-            pParticle->nTransIndex = 127;
-            pParticle->nColour = gEnvRainColoursDay[nRainColourIdx];
-            break;
-        case 1:
-        case 3:
-            pParticle->nTransIndex = (uint8_t)-1;
-            pParticle->nColour = gEnvRainColoursTwilight[nRainColourIdx];
-            break;
-        case 2:
-            pParticle->nTransIndex = (uint8_t)-1;
-            pParticle->nColour = gEnvRainColoursNight[nRainColourIdx];
-            break;
-        default:
-            break;
-        }
-
-        //  -8.0 and -15.0 are gfConstNeg8 and gfConstNeg15 (0x6FAA806B, 0x6FAA807A); taken in double, as above.
-        pParticle->nSize = 4 - (int32_t)(double)(fDepth * (double)gfConstNeg8);
-        pParticle->nLingerFrames = 3;
-        pParticle->nSpeed = 15 - (int32_t)(double)(fDepth * (double)gfConstNeg15);
+    case ENVSTYLE_MOTE:
+    default:
+        nSize = pProfile->nSizeBase + (int32_t)(fDepth * (float)pProfile->nSizeDepth);
+        pParticle->nSize = nSize < 1 ? 1 : nSize;
+        nColourIdx = (int32_t)((1.0f - fDepth) * (float)(ENV_RAMP_SIZE - 1));
+        pParticle->nColour = gEnvRamp[nPeriod][nColourIdx];
+        break;
     }
 }
 
@@ -749,17 +549,28 @@ void __cdecl ENV_UnloadImages()
 }
 
 //1.10f: D2Client.0x6FAA7490
-//  Drops the weather in flight when the player moves: empties the splash and bubble pools, not the particle pool (ENV_ResetWeather does that
-//  one, and only outside act 5). The parameter, the caller's level-change flag, feeds ENV_ResetWeather's bForce.
-//  void: eax is DATAARRAYS_Reset(ghEnvBubbles)'s answer, or on the argument path ENV_ResetWeather's tail; its one caller does not read it.
+//  Drops the weather in flight when the player moves: empties the splash and bubble pools. The parameter, the caller's level-change flag,
+//  feeds ENV_ResetWeather's bForce.
+//  DYNENV: entering a different level whose LevelEnv.txt row has a FadeIn starts a fade from black over that many frames
+//  (ENV_DrawLevelFade). The light tint and the fog follow the new level's weather over the profile's TintBlend frames instead of jumping.
 void __fastcall ENV_OnLevelChange(int32_t bIsLevelChange)
 {
+    int32_t nPreviousLevelId;
 
     FOG_DATAARRAYS_Reset(ghEnvSplashes);
     FOG_DATAARRAYS_Reset(ghEnvBubbles);
 
-    if (bIsLevelChange)
-        ENV_ResetWeather(bIsLevelChange);
+    if (!bIsLevelChange)
+        return;
+
+    nPreviousLevelId = gnEnvLevelId;
+    ENV_ResetWeather(bIsLevelChange);
+
+    if (gnEnvLevelId != nPreviousLevelId && gpEnvLevel && gpEnvLevel->nFadeIn > 0)
+    {
+        gnEnvFadeFramesTotal = gpEnvLevel->nFadeIn;
+        gnEnvFadeFramesLeft = gpEnvLevel->nFadeIn;
+    }
 }
 
 
@@ -844,25 +655,33 @@ int32_t __cdecl ENV_IsPlayerLevelMuddy()
 }
 
 //1.10f: D2Client.0x6FAA80C0
-//  Keeps the weather at its target, one step per frame.
-//      top up   while (pool->nUsedCount < gnEnvTargetParticleCount) ENV_SpawnParticle(pSeed): the count is a target, not a fixed population
-//      ease     the wind walks toward its target by 2 per frame, or by 1 while gbEnvWeatherIsSnow is set, and clamps
-//      re-aim   when gnEnvWindChangeTimer reaches zero it rolls a new target and a new timer:
-//                   snow  timer = roll(0x36B) + 250,  target = gnEnvWindTargetBase + roll(gnEnvWindTargetRange)
-//                   rain  timer = roll(0x177) + 125,  target = roll(0x47) + 92
-//  The thunder timer is decremented here too; reaching zero arms the next flash by setting gnEnvLightningDelay to 1.
+//  Keeps the weather at its target, one step per frame: tops the pool up toward gnEnvTargetParticleCount, eases the wind toward its target
+//  and re-aims it when gnEnvWindChangeTimer runs out, and counts the thunder timer down while a storm is in progress.
+//  DYNENV: the wind's step, its range and the interval between targets come from the profile (the original's rain and snow values are the
+//  Rain and Snow rows). A profile with a LightningRate starts a storm by itself at full strength, about once per that many frames; the
+//  original had lightning only from the sorceress's Thunder Storm. The top-up stops when the pool refuses a slot.
 void __fastcall ENV_UpdateWeatherIntensity(D2SeedStrc *pSeed)
 {
+    const D2EnvProfileStrc *pProfile;
     int32_t nWindStep;
     int32_t nWindPlusStep;
+    int32_t nUsedBefore;
 
-    while (ghEnvParticles->nUsedCount < gnEnvTargetParticleCount)
-        ENV_SpawnParticle(pSeed);
+    pProfile = gpEnvProfile;
 
-    //  Two per frame normally, one while it snows.
-    nWindStep = 2 - (gbEnvWeatherIsSnow != 0);
+    if (pProfile && pProfile->nStyle != ENVSTYLE_NONE)
+    {
+        while (ghEnvParticles->nUsedCount < gnEnvTargetParticleCount)
+        {
+            nUsedBefore = ghEnvParticles->nUsedCount;
+            ENV_SpawnParticle(pSeed);
+            if (ghEnvParticles->nUsedCount == nUsedBefore)
+                break;
+        }
+    }
 
-    //  The four compares below are signed (jge 0x6FAA8112, jle 0x6FAA812A, jl 0x6FAA8136 and jle 0x6FAA8118).
+    nWindStep = pProfile ? pProfile->nWindStep : 2 - (gbEnvWeatherIsSnow != 0);
+
     if (gnEnvWindTarget >= gnEnvWind)
     {
         if (gnEnvWindTarget > gnEnvWind)
@@ -882,18 +701,24 @@ void __fastcall ENV_UpdateWeatherIntensity(D2SeedStrc *pSeed)
         gnEnvWind = gnEnvWindTarget;
     }
 
-    if (!--gnEnvWindChangeTimer)
+    if (--gnEnvWindChangeTimer <= 0)
     {
-        if (gbEnvWeatherIsSnow)
+        if (pProfile)
         {
-            gnEnvWindChangeTimer = SEED_RollLimitedRandomNumberInline(pSeed, 0x36B) + 250;
-            gnEnvWindTarget = gnEnvWindTargetBase + SEED_RollLimitedRandomNumberInline(pSeed, gnEnvWindTargetRange);
+            gnEnvWindChangeTimer = pProfile->nWindChangeMin + SEED_RollLimitedRandomNumber(pSeed, pProfile->nWindChangeRange);
+            gnEnvWindTarget = pProfile->nWindMin + SEED_RollLimitedRandomNumber(pSeed, pProfile->nWindRange + 1);
         }
         else
         {
             gnEnvWindChangeTimer = SEED_RollLimitedRandomNumberInline(pSeed, 0x177) + 125;
             gnEnvWindTarget = SEED_RollLimitedRandomNumberInline(pSeed, 0x47) + 92;
         }
+    }
+
+    if (pProfile && pProfile->nLightningRate > 0 && gnEnvRainState == 2 && !gbEnvLightningActive
+        && !SEED_RollLimitedRandomNumber(pSeed, pProfile->nLightningRate))
+    {
+        ENV_TriggerLightningFlash(1);
     }
 
     if (gbEnvLightningActive)
@@ -904,19 +729,23 @@ void __fastcall ENV_UpdateWeatherIntensity(D2SeedStrc *pSeed)
 }
 
 //1.10f: D2Client.0x6FAA7940
-//  The per-frame weather tick. It reads Rain and Mud for the player's level every frame and remembers both in gbEnvWasRaining and
-//  gbEnvWasMuddy, so that on the frame the player leaves a rainy or muddy level it empties the pools that level was using: particles and
-//  splashes for rain, bubbles for mud.
+//  The per-frame weather tick. It asks every frame whether the player's level has weather and remembers it in gbEnvWasRaining (and Mud in
+//  gbEnvWasMuddy), so that on the frame the player leaves such a level it empties the pools that level was using.
 //  The phase machine: gnEnvPhaseFramesLeft counts down; at zero the state advances 0->1->2->3->0 and a new duration is drawn as
 //  gnEnvPhaseDurationMin[state] + SEED_RollLimitedRandomNumber(seed, gnEnvPhaseDurationRange[state]). States 1 and 3 ramp the target particle
-//  count across the phase, 1 up (peak * elapsed / total) and 3 down (peak * remaining / total), while 0 and 2 leave it where ENV_SetRainState put
-//  it: the fade in and fade out of a shower. gflWeatherParticleIntensity is the target count over 256 and feeds the wind scaling next frame.
-//  A landed particle sets bLanded and zeroes its speed; nLingerFrames then counts down and only at zero is the slot freed, and refilled at once
-//  if the pool is under target. Snow lingers 1 frame, rain 3.
+//  count across the phase, 1 up and 3 down, while 0 and 2 leave it where ENV_SetRainState put it. A landed particle zeroes its speed and
+//  lingers nLingerFrames before its slot is freed and refilled.
+//  DYNENV: "has weather" is a LevelEnv.txt row (ENVPROFILE_GetLevel) instead of levels.txt Rain, and the motion follows the profile's style:
+//      flake    the original snow: the fall scaled by |cos(wind)|, floored at a quarter, and a sway of Sway * sin(phase)
+//      streak   the original rain: the fall scaled by 0.85 + 0.15 * intensity
+//      mote     unscaled, with the flake's sway; a mote that rises above the screen is replaced
+//  The weather's strength (0 clear, ramping across the fades, 1 at full strength or on a forced level) drives the fog and the light tint,
+//  which ease toward it every frame (ENV_UpdateAtmosphere), and the level fade counts down here.
 void __cdecl ENV_UpdateWeather()
 {
     D2UnitStrc *pPlayer;
     D2ActiveRoomStrc *pRoom;
+    const D2EnvProfileStrc *pProfile;
     int32_t nLevelId;
     BOOL bWeatherOn;
     int32_t bMuddy;
@@ -941,6 +770,7 @@ void __cdecl ENV_UpdateWeather()
     uint32_t eRainState;
     uint32_t nPhaseLeft;
     uint32_t nNextTargetCount;
+    int32_t nStyle;
 
     pPlayer = CUNIT_GetPlayer();
     nSlot = 0;
@@ -951,7 +781,7 @@ void __cdecl ENV_UpdateWeather()
     {
         pRoom = D2COMMON_UNITS_GetRoom(pPlayer);
         nLevelId = D2COMMON_DUNGEON_GetLevelIdFromRoom(pRoom);
-        bWeatherOn = D2COMMON_DATATBLS_GetRainFromLevelsTxt(nLevelId) != 0;
+        bWeatherOn = ENVPROFILE_GetLevel(nLevelId) != nullptr;
         bMuddy = D2COMMON_DATATBLS_GetMudFromLevelsTxt(nLevelId) != 0;
     }
 
@@ -990,6 +820,8 @@ void __cdecl ENV_UpdateWeather()
 
     gnEnvLastWeatherFrame = dwFrameCount;
 
+    ENV_UpdateAtmosphere(bWeatherOn);
+
     if (!bWeatherOn)
     {
         gflWeatherParticleIntensity = 0.0f;
@@ -998,21 +830,25 @@ void __cdecl ENV_UpdateWeather()
         return;
     }
 
+    pProfile = gpEnvProfile;
+    nStyle = pProfile ? pProfile->nStyle : ENVSTYLE_NONE;
+
     if (ghEnvParticles->nUsedCount)
     {
-        if (gbEnvWeatherIsSnow)
+        if (nStyle == ENVSTYLE_FLAKE)
         {
-            //  Wind-driven: the scale follows the wind's own cosine, floored at a quarter so a crosswind never stops the fall entirely. The compare
-            //  reads gfQuarter (fcomp at 0x6FAA7A60); the store is an immediate 0x3E800000 (0x6FAA7A6D) and keeps its literal.
+            //  Wind-driven: the scale follows the wind's own cosine, floored at a quarter so a crosswind never stops the fall entirely.
             fIntensityScale = (float)fabs(FOG_10083_Cos_LUT(gnEnvWind));
             if (fIntensityScale < gfQuarter)
                 fIntensityScale = 0.25f;
         }
+        else if (nStyle == ENVSTYLE_STREAK)
+        {
+            fIntensityScale = (float)(gflWeatherParticleIntensity * (double)gfWeatherSmoothNew + (double)gfWeatherSmoothOld);
+        }
         else
         {
-            //  gfWeatherSmoothNew and gfWeatherSmoothOld (0x6FAA7A7D, 0x6FAA7A83) are the floats 0.15000000596046448 and 0.8500000238418579,
-            //  and the x87 sum takes them exact; so does this one, in double.
-            fIntensityScale = (float)(gflWeatherParticleIntensity * (double)gfWeatherSmoothNew + (double)gfWeatherSmoothOld);
+            fIntensityScale = 1.0f;
         }
 
         pParticle = (D2ClientEnvParticleStrc *)ghEnvParticles->pSlots;
@@ -1049,15 +885,22 @@ void __cdecl ENV_UpdateWeather()
                                 ENV_SpawnParticle(pSeed);
                         }
                     }
+                    else if (pParticle->nY < -24)
+                    {
+                        //  Risen off the top of the screen: an ember or a mote blown upward.
+                        FOG_DATAARRAYS_FreeSlot(ghEnvParticles, nSlot << 16);
+                        if (ghEnvParticles->nUsedCount < gnEnvTargetParticleCount)
+                            ENV_SpawnParticle(pSeed);
+                    }
 
                     //  The slot may have been freed just above, so this is a re-test and not a redundant one.
                     if (pParticle->wInUse)
                     {
-                        if (gbEnvWeatherIsSnow && !pParticle->bLanded)
+                        if (pProfile && nStyle != ENVSTYLE_STREAK && pProfile->nSway && !pParticle->bLanded)
                         {
-                            //  Snow sways; the phase advances once per frame for the whole field, scaled into the 512-entry sine table.
+                            //  The sway: the phase advances once per frame for the whole field, scaled into the 512-entry sine table.
                             fSway = FOG_10084_Sin_LUT(((uint16_t)pParticle->nSwayPhase + (uint16_t)((gnEnvParticleSwayPhase << 9) / 0x19u)) & 0x1FF);
-                            nDriftX += (int32_t)(int64_t)(fSway + fSway);
+                            nDriftX += (int32_t)(int64_t)(fSway * (double)pProfile->nSway);
                         }
 
                         nParticleX = pParticle->nX - gnViewScrollDeltaX + nDriftX;
@@ -1147,7 +990,10 @@ void __cdecl ENV_UpdateWeather()
         gnEnvTargetParticleCount = nNextTargetCount;
     }
 
-    gflWeatherParticleIntensity = (float)((double)gnEnvTargetParticleCount * gfOneOver256);  // gfOneOver256: `fmul dword ptr [6FB6E220h]`, 0x6FAA7D30
+    //  The intensity the sound and the splashes read, 0..1; the pool may now hold more than the original's 256.
+    gflWeatherParticleIntensity = (float)((double)gnEnvTargetParticleCount * gfOneOver256);
+    if (gflWeatherParticleIntensity > 1.0f)
+        gflWeatherParticleIntensity = 1.0f;
     ENV_UpdateWeatherIntensity(pSeed);
 
     if (bMuddy)
@@ -1161,6 +1007,8 @@ void __cdecl ENV_UpdateWeather()
 //  The flash is a white box over the play area at draw mode 5, but only while gnFramesPerSecond >= 10; below ten frames a second it falls
 //  through to the per-particle path instead. SCROLL_GetUiShiftScreen() - 1 selects which half of the screen the lightning is allowed into:
 //  0 shrinks the right edge, 1 pushes the left edge in, anything else leaves the full width.
+//  DYNENV: "raining" is a LevelEnv.txt row for the player's level; the fog (ENV_DrawFog) is drawn first; a flake profile draws the snow shapes,
+//  streak and mote profiles the streak (a mote's size of 1 or 2 makes it a dot).
 //  Particles are drawn only when it is raining, the pool is non-empty and D2GFX_CheckLowQuality is false, three ways:
 //      snow (gbEnvWeatherIsSnow)   two segments out of gnSnowShapeSegmentOffsets, indexed 4 * nSize .. 4 * nSize + 7 (the table is int[36]:
 //                                  eight shapes of four ints plus one pair over)
@@ -1198,10 +1046,11 @@ void __cdecl ENV_UpdateLightningAndThunder()
     {
         pRoom = D2COMMON_UNITS_GetRoom(pPlayer);
         nLevelId = D2COMMON_DUNGEON_GetLevelIdFromRoom(pRoom);
-        bRaining = D2COMMON_DATATBLS_GetRainFromLevelsTxt(nLevelId) != 0;
-        //  Fetched and discarded, the mirror of ENV_IsPlayerLevelMuddy.
-        D2COMMON_DATATBLS_GetMudFromLevelsTxt(nLevelId);
+        bRaining = ENVPROFILE_GetLevel(nLevelId) != nullptr;
     }
+
+    //  DYNENV: the fog lies under the particles and the lightning.
+    ENV_DrawFog();
 
     pPlayer = CUNIT_GetPlayer();
     if (!pPlayer)
@@ -1284,7 +1133,7 @@ void __cdecl ENV_UpdateLightningAndThunder()
     {
         if (pParticle->wInUse)
         {
-            if (gbEnvWeatherIsSnow)
+            if (gpEnvProfile && gpEnvProfile->nStyle == ENVSTYLE_FLAKE)
             {
                 //  Snow: two segments from the shape table.
                 nX = pParticle->nX;
@@ -1448,32 +1297,26 @@ void __cdecl ENV_DrawSplashesAndBubbles()
 }
 
 //1.10f: D2Client.0x6FAA8870
-//  Should the rain be drawn at all. The caller is SOUNDENV_UpdateEnvironment. gbEnvWeatherIsSnow short-circuits before the player is fetched:
-//  while it snows every call gets 0 and levels.txt Rain is not consulted. The Mud lookup (DATATBLS_GetMudFromLevelsTxt on the same level id)
-//  is dead here too, the answer is not read; ENV_IsPlayerLevelMuddy and ENV_UpdateLightningAndThunder fetch the column they do not use the same way.
+//  Should the weather's sound loop play. The caller is SOUNDENV_UpdateEnvironment, which plays ENV_GetWeatherSound at a volume that follows
+//  ENV_GetWeatherParticleIntensity.
+//  DYNENV: the original answered levels.txt Rain, and 0 while it snowed. Here: the player's level has weather and the current profile has a
+//  Sound (the Rain rows play the original's rain loop; the snow rows have none, as the original).
 BOOL __cdecl ENV_ShouldDrawRain()
 {
     D2UnitStrc *pPlayer;
     D2ActiveRoomStrc *pRoom;
     int32_t nLevelId;
-    BOOL bRain;
 
-    if (gbEnvWeatherIsSnow)
+    if (!gpEnvProfile || !gpEnvProfile->nSound)
         return 0;
 
     pPlayer = CUNIT_GetPlayer();
-    bRain = 0;
+    if (!pPlayer)
+        return 0;
 
-    if (pPlayer)
-    {
-        pRoom = D2COMMON_UNITS_GetRoom(pPlayer);
-        nLevelId = D2COMMON_DUNGEON_GetLevelIdFromRoom(pRoom);
-        bRain = D2COMMON_DATATBLS_GetRainFromLevelsTxt(nLevelId) != 0;
-        //  Fetched and discarded.
-        D2COMMON_DATATBLS_GetMudFromLevelsTxt(nLevelId);
-    }
-
-    return bRain;
+    pRoom = D2COMMON_UNITS_GetRoom(pPlayer);
+    nLevelId = D2COMMON_DUNGEON_GetLevelIdFromRoom(pRoom);
+    return ENVPROFILE_GetLevel(nLevelId) != nullptr;
 }
 
 //1.10f: D2Client.0x6FAA88B0
@@ -1490,4 +1333,282 @@ double __cdecl ENV_GetWeatherParticleIntensity()
 void __fastcall ENV_SetPlayerRoomLosDraw(int32_t bLosDraw)
 {
     gbPlayerRoomLosDraw = bLosDraw;
+}
+
+//  ---- DYNENV: the dynamic-environment extensions (not in the original) ------------------------------------------------------------------
+
+//  The original's phase durations, for a level with no profile: {7500, 250, 3000, 125} plus a roll over {7500, 250, 3000, 50}.
+static const int32_t gnEnvDefaultPhaseMin[ENV_NUM_RAIN_STATES] = { 7500, 250, 3000, 125 };
+static const int32_t gnEnvDefaultPhaseRange[ENV_NUM_RAIN_STATES] = { 7500, 250, 3000, 50 };
+
+static uint8_t ENV_ClampByte(int32_t nValue)
+{
+    if (nValue < 0)
+        return 0;
+    if (nValue > 255)
+        return 255;
+    return (uint8_t)nValue;
+}
+
+//  Makes nProfile the current profile. A change of profile, or bForceReset, empties the particle pool, as the original does on a switch
+//  between rain and snow. The ramps are built with D2WIN_10034_MixRGB, the palette match the original's ramps use; entry i of a period is
+//  its first colour plus Ramp * i / 11 on each channel.
+static void ENV_SelectProfile(int32_t nProfile, int32_t bForceReset)
+{
+    const D2EnvProfileStrc *pProfile;
+    int32_t nPeriod;
+    int32_t i;
+    int32_t nStep;
+
+    pProfile = ENVPROFILE_Get(nProfile);
+    if (!pProfile)
+        nProfile = -1;
+
+    if (nProfile != gnEnvProfileIndex || bForceReset)
+        ENV_ResetParticlePool();
+
+    gnEnvProfileIndex = nProfile;
+    gpEnvProfile = pProfile;
+    gbEnvWeatherIsSnow = pProfile && pProfile->nStyle == ENVSTYLE_FLAKE;
+
+    for (i = 0; i < ENV_NUM_RAIN_STATES; ++i)
+    {
+        gnEnvPhaseDurationMin[i] = pProfile ? pProfile->nPhaseMin[i] : gnEnvDefaultPhaseMin[i];
+        gnEnvPhaseDurationRange[i] = pProfile ? pProfile->nPhaseRange[i] : gnEnvDefaultPhaseRange[i];
+    }
+
+    if (!pProfile)
+        return;
+
+    for (nPeriod = 0; nPeriod < ENV_NUM_PERIODS; ++nPeriod)
+    {
+        for (i = 0; i < ENV_RAMP_SIZE; ++i)
+        {
+            nStep = pProfile->nRamp[nPeriod] * i / (ENV_RAMP_SIZE - 1);
+            gEnvRamp[nPeriod][i] = D2WIN_10034_MixRGB(ENV_ClampByte(pProfile->nRampRGB[nPeriod][0] + nStep),
+                                                      ENV_ClampByte(pProfile->nRampRGB[nPeriod][1] + nStep),
+                                                      ENV_ClampByte(pProfile->nRampRGB[nPeriod][2] + nStep));
+        }
+    }
+}
+
+//  The peak particle count of a shower: CountMin + roll(CountRange + 1), at most the pool.
+static uint32_t ENV_RollPeakParticleCount(D2SeedStrc *pSeed)
+{
+    int32_t nCount;
+
+    if (!gpEnvProfile || gpEnvProfile->nStyle == ENVSTYLE_NONE)
+        return 0;
+
+    nCount = gpEnvProfile->nCountMin + SEED_RollLimitedRandomNumber(pSeed, gpEnvProfile->nCountRange + 1);
+    if (nCount < 0)
+        nCount = 0;
+    if (nCount > ENV_MAX_PARTICLES)
+        nCount = ENV_MAX_PARTICLES;
+    return (uint32_t)nCount;
+}
+
+//  The act's period of day as a ramp index: 0 day, 1 and 3 (dawn and dusk) twilight, 2 night.
+static int32_t ENV_GetPeriodIndex()
+{
+    switch (D2COMMON_ENVIRONMENT_GetPeriodOfDayFromAct(gpAct, nullptr))
+    {
+    case 1:
+    case 3:
+        return ENV_PERIOD_TWILIGHT;
+    case 2:
+        return ENV_PERIOD_NIGHT;
+    default:
+        return ENV_PERIOD_DAY;
+    }
+}
+
+//  Moves fCurrent toward fTarget by at most fStep.
+static float ENV_Approach(float fCurrent, float fTarget, float fStep)
+{
+    if (fCurrent < fTarget)
+        return (fCurrent + fStep > fTarget) ? fTarget : fCurrent + fStep;
+    return (fCurrent - fStep < fTarget) ? fTarget : fCurrent - fStep;
+}
+
+//  Once per frame: the weather's strength from the phase machine, then the tint and the fog eased toward that strength of the profile's,
+//  over its TintBlend frames (150 with no profile). The fog's colour follows within a few frames; its top share switches with the profile.
+//  Also counts the level fade down.
+static void ENV_UpdateAtmosphere(BOOL bWeatherOn)
+{
+    const D2EnvProfileStrc *pProfile;
+    float fStrength;
+    float fTarget[4];
+    float fFogTarget;
+    float fRate;
+    int32_t i;
+
+    pProfile = bWeatherOn ? gpEnvProfile : nullptr;
+
+    fStrength = 0.0f;
+    if (pProfile)
+    {
+        if (gbEnvWeatherForced)
+        {
+            fStrength = 1.0f;
+        }
+        else if (gnEnvPhaseFramesTotal)
+        {
+            switch (gnEnvRainState)
+            {
+            case 1:
+                fStrength = (float)(gnEnvPhaseFramesTotal - gnEnvPhaseFramesLeft) / (float)gnEnvPhaseFramesTotal;
+                break;
+            case 2:
+                fStrength = 1.0f;
+                break;
+            case 3:
+                fStrength = (float)gnEnvPhaseFramesLeft / (float)gnEnvPhaseFramesTotal;
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    gflEnvPhaseStrength = fStrength;
+
+    if (pProfile)
+    {
+        for (i = 0; i < 3; ++i)
+            fTarget[i] = 1.0f + ((float)pProfile->nTintRGB[i] / 255.0f - 1.0f) * fStrength;
+        fTarget[3] = 1.0f + ((float)pProfile->nTintIntensity / 100.0f - 1.0f) * fStrength;
+        fFogTarget = (float)pProfile->nFogAlpha * fStrength;
+        fRate = 1.0f / (float)pProfile->nTintBlend;
+
+        if (pProfile->nFogAlpha)
+        {
+            for (i = 0; i < 3; ++i)
+                gflEnvFogRGB[i] += ((float)pProfile->nFogRGB[i] - gflEnvFogRGB[i]) * 0.05f;
+            gnEnvFogTop = pProfile->nFogTop;
+        }
+    }
+    else
+    {
+        fTarget[0] = fTarget[1] = fTarget[2] = fTarget[3] = 1.0f;
+        fFogTarget = 0.0f;
+        fRate = 1.0f / 150.0f;
+    }
+
+    for (i = 0; i < 4; ++i)
+        gflEnvTint[i] = ENV_Approach(gflEnvTint[i], fTarget[i], fRate);
+    gflEnvFogAlpha = ENV_Approach(gflEnvFogAlpha, fFogTarget, fRate * 255.0f);
+
+    if (gnEnvFadeFramesLeft > 0)
+        --gnEnvFadeFramesLeft;
+}
+
+//  The colour argument of D2GFX_DrawBoxAlpha. The renderers take a 0x00RRGGBB colour here (the one caller in the original passes 0, black);
+//  if a renderer shows the fog in the wrong hue, this is the one place to change.
+static uint32_t ENV_PackBoxColour(int32_t nRed, int32_t nGreen, int32_t nBlue)
+{
+    return ((uint32_t)ENV_ClampByte(nRed) << 16) | ((uint32_t)ENV_ClampByte(nGreen) << 8) | (uint32_t)ENV_ClampByte(nBlue);
+}
+
+//  Is the renderer one that blends D2GFX_DrawBoxAlpha (Glide, OpenGL, Direct3D)? The fog is drawn only there.
+static int32_t ENV_CanBlendBoxes()
+{
+    int32_t eDisplayType;
+
+    eDisplayType = D2GFX_GetDisplayType();
+    return eDisplayType == DISPLAYTYPE_GLIDE || eDisplayType == DISPLAYTYPE_OPENGL || eDisplayType == DISPLAYTYPE_DIRECT3D;
+}
+
+//  The play area's horizontal extent, narrowed when a panel covers half the screen, as the original's weather drawing narrows it.
+static void ENV_GetPlayArea(int32_t *pnLeft, int32_t *pnRight, int32_t *pnBottom)
+{
+    int32_t nUiShiftMinus1;
+
+    *pnLeft = 0;
+    *pnRight = gnScreenWidth;
+    *pnBottom = gnScreenHeight - 47;
+
+    nUiShiftMinus1 = SCROLL_GetUiShiftScreen() - 1;
+    if (!nUiShiftMinus1)
+        *pnRight = gnScreenWidth + 2 * (gnScreenWidth / -4);
+    else if (nUiShiftMinus1 == 1)
+        *pnLeft = 2 * (gnScreenWidth / 4);
+}
+
+//  The fog: ENV_FOG_BANDS horizontal bands over the play area, the alpha running from FogTop percent of the fog's at the top to all of it at
+//  the bottom, so a haze can thicken toward the horizon (FogTop above 100) or settle on the ground (below).
+static void ENV_DrawFog()
+{
+    enum { ENV_FOG_BANDS = 8 };
+    int32_t nLeft;
+    int32_t nRight;
+    int32_t nBottom;
+    int32_t nBand;
+    int32_t nTop;
+    int32_t nY0;
+    int32_t nY1;
+    int32_t nAlpha;
+    uint32_t dwColour;
+
+    if (gflEnvFogAlpha < 1.0f || !ENV_CanBlendBoxes())
+        return;
+
+    ENV_GetPlayArea(&nLeft, &nRight, &nBottom);
+    dwColour = ENV_PackBoxColour((int32_t)gflEnvFogRGB[0], (int32_t)gflEnvFogRGB[1], (int32_t)gflEnvFogRGB[2]);
+    nTop = gnEnvFogTop;
+
+    for (nBand = 0; nBand < ENV_FOG_BANDS; ++nBand)
+    {
+        nY0 = nBottom * nBand / ENV_FOG_BANDS;
+        nY1 = nBottom * (nBand + 1) / ENV_FOG_BANDS;
+        nAlpha = (int32_t)(gflEnvFogAlpha * (float)(nTop + (100 - nTop) * nBand / (ENV_FOG_BANDS - 1)) / 100.0f);
+        if (nAlpha <= 0)
+            continue;
+        D2GFX_DrawBoxAlpha(nLeft, nY0, nRight, nY1, dwColour, ENV_ClampByte(nAlpha));
+    }
+}
+
+void __cdecl ENV_DrawLevelFade()
+{
+    int32_t nLeft;
+    int32_t nRight;
+    int32_t nBottom;
+
+    if (gnEnvFadeFramesLeft <= 0 || gnEnvFadeFramesTotal <= 0)
+        return;
+
+    ENV_GetPlayArea(&nLeft, &nRight, &nBottom);
+    D2GFX_DrawBoxAlpha(nLeft, 0, nRight, nBottom, 0, ENV_ClampByte(255 * gnEnvFadeFramesLeft / gnEnvFadeFramesTotal));
+}
+
+D2C_Sounds __cdecl ENV_GetWeatherSound()
+{
+    if (!ENV_ShouldDrawRain())
+        return SOUND_NONE;
+    return (D2C_Sounds)gpEnvProfile->nSound;
+}
+
+double __cdecl ENV_GetSplashIntensity()
+{
+    if (!gpEnvProfile || !gpEnvProfile->bSplashes)
+        return 0.0;
+    return gflWeatherParticleIntensity;
+}
+
+void __fastcall ENV_ModulateLight(int32_t *pnIntensity, uint8_t *pnRed, uint8_t *pnGreen, uint8_t *pnBlue)
+{
+    if (gflEnvTint[0] == 1.0f && gflEnvTint[1] == 1.0f && gflEnvTint[2] == 1.0f && gflEnvTint[3] == 1.0f)
+        return;
+
+    *pnRed = ENV_ClampByte((int32_t)((float)*pnRed * gflEnvTint[0]));
+    *pnGreen = ENV_ClampByte((int32_t)((float)*pnGreen * gflEnvTint[1]));
+    *pnBlue = ENV_ClampByte((int32_t)((float)*pnBlue * gflEnvTint[2]));
+    if (pnIntensity)
+        *pnIntensity = ENV_ClampByte((int32_t)((float)*pnIntensity * gflEnvTint[3]));
+}
+
+void __fastcall ENV_GetActLight(int32_t *pnIntensity, uint8_t *pnRed, uint8_t *pnGreen, uint8_t *pnBlue)
+{
+    D2COMMON_ENVIRONMENT_GetLightColorFromAct(gpAct, pnRed, pnGreen, pnBlue);
+    *pnIntensity = D2COMMON_ENVIRONMENT_GetIntensityFromAct(gpAct);
+    ENV_ModulateLight(pnIntensity, pnRed, pnGreen, pnBlue);
 }

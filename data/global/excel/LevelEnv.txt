@@ -1,0 +1,25 @@
+Name	Level	Act	Profile	AltProfile	Chance	Forced	FadeIn
+act 1 default		1	Rain	Storm	80	0	0
+act 2 default		2	Rain		100	0	0
+act 3 default		3	JungleRain		100	0	0
+act 4 default		4	Rain		100	0	0
+act 5 default		5	Snow		100	0	0
+Black Marsh	6		Fog	Rain	60	0	0
+Burial Grounds	17		Fog		100	0	0
+Rocky Waste	41		Sandstorm		35	0	0
+Dry Hills	42		Sandstorm		35	0	0
+Far Oasis	43		Sandstorm		35	0	0
+Lost City	44		Sandstorm		50	0	0
+Great Marsh	77		Fog	JungleRain	50	0	0
+Outer Steppes	104		Ash		100	0	12
+Plains of Despair	105		Ash		100	0	0
+City of the Damned	106		Ash	Embers	70	0	0
+River of Flame	107		Embers		100	1	12
+Chaos Sanctuary	108		Embers		100	1	0
+Harrogath	109		Snow	RainLong	75	0	0
+Bloody Foothills	110		Snow	RainLong	75	0	0
+Frigid Highlands	111		Snow	RainLong	75	0	0
+Arreat Plateau	112		Snow	RainLong	75	0	0
+Frozen Tundra	117		SnowTundra	Blizzard	70	0	0
+Arreat Summit	120		Blizzard		100	1	12
+Nihlathak's Temple	121		SnowSummit		100	1	0

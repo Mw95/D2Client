@@ -748,6 +748,18 @@ double __cdecl ENV_GetWeatherParticleIntensity();
 //  D2Client.0x6FAA88C0, GAME\Env.cpp -- store whether the player's room is drawn with line-of-sight culling; nothing reads it.
 void __fastcall ENV_SetPlayerRoomLosDraw(int32_t bLosDraw);
 
+//  DYNENV (not in the original): the dynamic-environment extensions of Env.cpp.
+//  The looping sound of the current weather profile, SOUND_NONE for none.
+D2C_Sounds __cdecl ENV_GetWeatherSound();
+//  The splash rate DFLOOR_DrawRoomFloors uses: the weather intensity when the profile splashes, else 0.
+double __cdecl ENV_GetSplashIntensity();
+//  The act's ambient light (DUNGEON's act colour and intensity) with the weather's tint applied.
+void __fastcall ENV_GetActLight(int32_t *pnIntensity, uint8_t *pnRed, uint8_t *pnGreen, uint8_t *pnBlue);
+//  Applies the weather's tint to a light colour and intensity, in place.
+void __fastcall ENV_ModulateLight(int32_t *pnIntensity, uint8_t *pnRed, uint8_t *pnGreen, uint8_t *pnBlue);
+//  The fade from black on entering a level whose LevelEnv.txt row has a FadeIn; drawn last, over the world.
+void __cdecl ENV_DrawLevelFade();
+
 //  D2Client.0x6FAA4280, Draw\dLightMap.cpp -- allocate a light, fill it and push it at the head of gpDynamicLights. NULL when nRadiusSubtiles <= 0.
 D2ClientLightStrc *__fastcall DLIGHTMAP_AddLight(D2UnitStrc *pUnit, int32_t nType, int32_t nRadiusSubtiles, uint8_t nIntensity, uint8_t nRed, uint8_t nGreen, uint8_t nBlue);
 

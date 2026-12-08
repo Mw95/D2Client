@@ -121,7 +121,8 @@ void __fastcall SOUNDENV_UpdateEnvironment(int32_t nTick)
         }
     }
 
-    nRainSound = ENV_ShouldDrawRain() ? SOUND_SCENE_RAIN : SOUND_NONE;
+    //  DYNENV: the loop is the weather profile's Sound (the original: SOUND_SCENE_RAIN while it rained).
+    nRainSound = ENV_GetWeatherSound();
     if (ENV_ShouldDrawRain() && ENV_GetWeatherParticleIntensity() != gfSoundZero)
         nWeatherVolume = (int32_t)(int64_t)((ENV_ShouldDrawRain() ? ENV_GetWeatherParticleIntensity() : gfSoundZero) * gfConst255);
 

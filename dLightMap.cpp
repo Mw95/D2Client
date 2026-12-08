@@ -303,6 +303,8 @@ void __fastcall DLIGHTMAP_GetRoomLightColor(D2ActiveRoomStrc *pRoom, int32_t *pn
             nIntensityFromAct = D2COMMON_ENVIRONMENT_GetIntensityFromAct(gpAct);
         }
     }
+    //  DYNENV: tinted by the weather.
+    ENV_ModulateLight(&nIntensityFromAct, &nRed, &nGreen, &nBlue);
     *pnIntensity = nIntensityFromAct;
     *pnRed = nRed;
     *pnGreen = nGreen;
@@ -391,6 +393,8 @@ void __fastcall DLIGHTMAP_RebuildAmbientLight(int32_t bClear)
     //  BUG: the four bytes are packed into one dword with the intensity OR-ed in unmasked (or ecx, eax at 0x6FAA47B0, eax the full return of
     //  whichever call answered) and split back out with shr 8/16/24, so an intensity bit above bit 7 lands in red, green or blue. LATENT: every
     //  source that answers with a non-black colour stays inside 0..255 (the DUNGEON arm masks with and eax, 0FFh).
+    //  DYNENV: tinted by the weather.
+    ENV_ModulateLight(&nIntensityFromAct, &nRed, &nGreen, &nBlue);
     dwPackedCell = ((uint32_t)nBlue << 24 | (uint32_t)nGreen << 16 | (uint32_t)nRed << 8) | (uint32_t)nIntensityFromAct;
 
     //  the whole grid takes it; the adjacent rooms paint over it below
@@ -428,6 +432,8 @@ void __fastcall DLIGHTMAP_RebuildAmbientLight(int32_t bClear)
             }
         }
 
+        //  DYNENV: tinted by the weather.
+        ENV_ModulateLight(&nIntensityFromAct, &nRed, &nGreen, &nBlue);
         //  the same unmasked packing as above, at 0x6FAA48E2
         dwPackedCell = ((uint32_t)nBlue << 24 | (uint32_t)nGreen << 16 | (uint32_t)nRed << 8) | (uint32_t)nIntensityFromAct;
 
@@ -1792,5 +1798,12 @@ void __cdecl DLIGHTMAP_EnvUpdateAmbientLightCache()
         gnAmbientLightRed = nRoomRed;
         gnAmbientLightGreen = nRoomGreen;
         gnAmbientLightBlue = nRoomBlue;
+    }
+
+    //  DYNENV: tinted by the weather.
+    {
+        int32_t nTinted = gnAmbientLightIntensity;
+        ENV_ModulateLight(&nTinted, &gnAmbientLightRed, &gnAmbientLightGreen, &gnAmbientLightBlue);
+        gnAmbientLightIntensity = (uint8_t)nTinted;
     }
 }

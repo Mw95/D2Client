@@ -19,6 +19,8 @@ the original does.
   would be undefined behaviour in C++, the rewrite takes the defined program and says what differs.
 * `D2ExpRes <SiteName>` marks a line where Dav92's D2ExpRes resolution patch hooks the original, for whoever ports
   that patch onto this source.
+* `DYNENV:` marks a place where this branch deliberately departs from the original for the dynamic-environment
+  extensions (data-driven weather, fog, light tint, level fades). See `doc/dynamic-env/`.
 * One `.cpp` per unit of the original. Where an assert of the original names its source file, the file is named after
   it; `Shared.cpp` holds the functions no single unit can claim.
 

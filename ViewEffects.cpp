@@ -220,6 +220,8 @@ void __fastcall VIEWEFFECTS_EnvUpdateViewAndLevelEffects(D2ClientViewStrc *pView
 
     ENV_UpdateLightningAndThunder();
     DLIGHTMAP_DrawWarpFlash();
+    //  DYNENV: the fade from black on entering a level, over everything else.
+    ENV_DrawLevelFade();
 }
 
 //  The random rolls below use the inline SEED_RollLimitedRandomNumber (one definition in Shared.cpp, as SEED_RollLimitedRandomNumberInline): for

@@ -892,6 +892,8 @@ void __fastcall GAME_DrawGameScene(int32_t bNoDefaultCursor)
     //  Three one-byte out-parameters, each read back as a byte out of its own dword slot (`and eax, 0FFh` three times at 0x6FAA9749).
     uint8_t pRed[4], pGreen[4], pBlue[4];
     D2COMMON_ENVIRONMENT_GetLightColorFromAct(gpAct, pRed, pGreen, pBlue);
+    //  DYNENV: tinted by the weather.
+    ENV_ModulateLight(nullptr, pRed, pGreen, pBlue);
     D2GFX_SetAmbientColor(pRed[0], pGreen[0], pBlue[0]);
 
     //  0 when there is no room; otherwise the level's own BlankScreen value, passed raw.

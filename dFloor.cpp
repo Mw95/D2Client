@@ -335,7 +335,8 @@ void __fastcall DFLOOR_DrawRoomFloors(D2FloorDrawCtxStrc *pCtx, int32_t nEdxUnus
     nFrame = GAME_GetFrameCount();
     pCtx->bSplashWindow = 0;
     pCtx->bBubbleWindow = 0;
-    pCtx->nWeatherIntensity = (int32_t)(int64_t)(ENV_GetWeatherParticleIntensity() * (double)gfConst1000);
+    //  DYNENV: the splash rate is the weather's intensity only when its profile splashes (ENV_GetSplashIntensity).
+    pCtx->nWeatherIntensity = (int32_t)(int64_t)(ENV_GetSplashIntensity() * (double)gfConst1000);
     nUiShiftScreen = SCROLL_GetUiShiftScreen();
     pCtx->nUiShiftScreen = nUiShiftScreen;
     pCtx->pView = pView;
@@ -668,6 +669,12 @@ void __fastcall DFLOOR_FillLightGrid8x8(D2ClientFloorVertexStrc *pVertices, int3
     {
         nIntensity = (uint8_t)D2COMMON_ENVIRONMENT_GetIntensityFromAct(gpAct);
         D2COMMON_ENVIRONMENT_GetLightColorFromAct(gpAct, &nRed, &nGreen, &nBlue);
+        {
+            //  DYNENV: tinted by the weather.
+            int32_t nTinted = nIntensity;
+            ENV_ModulateLight(&nTinted, &nRed, &nGreen, &nBlue);
+            nIntensity = (uint8_t)nTinted;
+        }
         //  Two count-down loops on one cursor.
         for (nRow = 0; nRow < 8; ++nRow)
         {
@@ -718,6 +725,12 @@ void __fastcall DFLOOR_FillEdgeLightGrid6x6(D2ClientFloorVertexStrc *pVertices, 
     else if (nSideShift == 2)
         nScreenX += gnScreenWidth / 4;
     D2COMMON_ENVIRONMENT_GetLightColorFromAct(gpAct, &nRed, &nGreen, &nBlue);
+    {
+        //  DYNENV: tinted by the weather.
+        int32_t nTinted = nIntensity;
+        ENV_ModulateLight(&nTinted, &nRed, &nGreen, &nBlue);
+        nIntensity = (uint8_t)nTinted;
+    }
 
     nY = 8 * nSubtileY;
     for (nRow = 0; nRow < 6; ++nRow)
@@ -769,6 +782,12 @@ void __fastcall DFLOOR_BuildTileLightGrid(D2ClientFloorVertexStrc *pVertices, in
     else if (nHalfShift == 2)
         nScreenXShift = gnScreenWidth / 4;
     D2COMMON_ENVIRONMENT_GetLightColorFromAct(gpAct, &nRed, &nGreen, &nBlue);
+    {
+        //  DYNENV: tinted by the weather.
+        int32_t nTinted = nIntensity;
+        ENV_ModulateLight(&nTinted, &nRed, &nGreen, &nBlue);
+        nIntensity = (uint8_t)nTinted;
+    }
 
     if (nBais)
     {

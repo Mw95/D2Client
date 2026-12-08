@@ -4,6 +4,8 @@
 //  The comment line "D2Client 0x6F..." above a global gives its address in the original. Include it after D2Client.h.
 #pragma once
 
+#include "EnvProfile.h"
+
 //  D2Client 0x6FB6E189
 //  Snow particle transparency by period of day: ENV_SpawnParticle reads [2 * nPeriodOfDay] into D2ClientEnvParticleStrc::nTransIndex (day 200,
 //  twilight 160, night 80, twilight 160). The odd bytes 64, 32 and 64 are read by nothing.
@@ -308,3 +310,37 @@ static_assert(sizeof(gbEnvWasRaining) == 4, "gbEnvWasRaining: the item's 4 bytes
 //  once.
 inline BOOL gbEnvWasMuddy;
 static_assert(sizeof(gbEnvWasMuddy) == 4, "gbEnvWasMuddy: the item's 4 bytes in the .i64");
+
+//  ---- DYNENV: the dynamic-environment extensions (not in the original) ------------------------------------------------------------------
+
+//  Slots of the particle pool; the original has 256.
+inline constexpr int32_t ENV_MAX_PARTICLES = 1024;
+
+//  The snow shapes of gnSnowShapeSegmentOffsets (the original's NUM_SNOW_SHAPES).
+inline constexpr int32_t NUM_ENV_SNOW_SHAPES = 8;
+
+//  The current weather profile (Weather.txt row) and its index, nullptr / -1 for none. Chosen by ENV_ResetWeather from the level's row.
+inline const D2EnvProfileStrc *gpEnvProfile;
+inline int32_t gnEnvProfileIndex = -1;
+
+//  The LevelEnv.txt row of the level the weather was last reset for, and that level.
+inline const D2EnvLevelStrc *gpEnvLevel;
+inline int32_t gnEnvLevelId;
+
+//  The current profile's particle colour ramps, palette indices by period of day (day, twilight, night), built by ENV_SelectProfile.
+inline uint8_t gEnvRamp[ENV_NUM_PERIODS][ENV_RAMP_SIZE];
+
+//  The weather's strength, 0 (clear) .. 1 (full strength), from the phase machine; set each frame by ENV_UpdateAtmosphere.
+inline float gflEnvPhaseStrength;
+
+//  The light tint in effect: red, green and blue factors and the intensity factor, 1.0 for none. They ease toward the weather's.
+inline float gflEnvTint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+//  The fog in effect: its alpha (0..255, at the bottom of the screen), its colour and its top-of-screen share in percent. They ease too.
+inline float gflEnvFogAlpha;
+inline float gflEnvFogRGB[3];
+inline int32_t gnEnvFogTop = 100;
+
+//  The fade from black on entering a level: frames left and the fade's length.
+inline int32_t gnEnvFadeFramesLeft;
+inline int32_t gnEnvFadeFramesTotal;

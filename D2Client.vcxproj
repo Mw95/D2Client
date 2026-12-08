@@ -215,6 +215,8 @@
     <ClCompile Include="QuestsFX.cpp" />
     <ClCompile Include="minipanel.cpp" />
     <ClCompile Include="Env.cpp" />
+    <ClCompile Include="EnvProfile.cpp" />
+    <ClCompile Include="EnvTxt.cpp" />
     <ClCompile Include="scroll.cpp" />
     <ClCompile Include="Select.cpp" />
     <ClCompile Include="PalShift.cpp" />
@@ -314,6 +316,9 @@
     <ClInclude Include="dWall.h" />
     <ClInclude Include="editbox.h" />
     <ClInclude Include="Env.h" />
+    <ClInclude Include="EnvProfile.h" />
+    <ClInclude Include="EnvTxt.h" />
+    <ClInclude Include="EnvDefaults.inc" />
     <ClInclude Include="Fault.h" />
     <ClInclude Include="Game.h" />
     <ClInclude Include="Gfx.h" />

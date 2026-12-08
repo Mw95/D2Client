@@ -1,7 +1,7 @@
 # Plan 4: dynamic level generation
 
 This is branch `levels/plan-4`, built on Plan 3. The work is in D2MOO (D2Common's level generator and D2Game). Its commits are in
-`d2moo/levels-plan-4.bundle`, and the full description is in that branch's `doc/DynamicEnvironment.md`. D2Client itself does not change: the client builds its maps with
+branch `levels/plan-4` of the fork https://github.com/Mw95/D2MOO, and the full description is in that branch's `doc/DynamicEnvironment.md`. D2Client itself does not change: the client builds its maps with
 the same D2Common and the same game seed as the server, so it gets the same levels. It must use D2MOO's D2Common, because a client with
 the original D2Common would build different maps from the server.
 

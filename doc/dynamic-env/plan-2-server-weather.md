@@ -2,8 +2,8 @@
 
 This is branch `levels/plan-2` in both D2Client and D2MOO. It builds on Plan 1 (`levels/plan-1`), and every change is marked `DYNENV:`.
 
-The server side is in D2MOO; see its `doc/DynamicEnvironment.md`. This session could not push to D2MOO, so the D2MOO branch is in this
-repository as a git bundle, `d2moo/levels-plan-2.bundle`; `d2moo/README.md` says how to fetch it.
+The server side is in D2MOO; see its `doc/DynamicEnvironment.md`. The D2MOO branch is `levels/plan-2` in the fork
+https://github.com/Mw95/D2MOO.
 
 ## What each side does
 
